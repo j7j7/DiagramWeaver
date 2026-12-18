@@ -35,7 +35,13 @@ export class EditorPage {
     await this.canvas().waitFor({ state: "visible", timeout: 120_000 });
     await this.page.getByText("Loading tabs…").waitFor({ state: "hidden", timeout: 120_000 }).catch(() => {});
     await this.page.getByPlaceholder("Search resources...").waitFor({ state: "visible", timeout: 120_000 });
-    await this.dismissTutorialOverlay();
+    // First-visit onboarding starts on a timer. Wait for it before interacting
+    // with the canvas so a tutorial tab cannot open midway through a workflow.
+    if (await this.page.evaluate(() => localStorage.getItem("dw:tutorial:completed:v1") !== "true")) {
+      await this.page.getByRole("button", { name: "Skip tutorial" }).waitFor({ state: "visible" });
+      await this.dismissTutorialOverlay();
+      await this.page.getByLabel("Close tutorial", { exact: true }).waitFor({ state: "hidden" });
+    }
   }
 
   /** Close interactive tutorial if it blocks menus (first visit). */
@@ -227,7 +233,7 @@ export class EditorPage {
   }
 
   async getNodeIds(): Promise<string[]> {
-    return this.page.locator("[data-node-id]").evaluateAll((els) =>
+    return this.canvas().locator("[data-node-id]").evaluateAll((els) =>
       els.map((el) => el.getAttribute("data-node-id")).filter((id): id is string => !!id),
     );
   }
@@ -240,7 +246,7 @@ export class EditorPage {
   }
 
   private async nodeScreenCenter(nodeId: string): Promise<{ x: number; y: number }> {
-    const el = this.page.locator(`[data-node-id="${nodeId}"]`);
+    const el = this.canvas().locator(`[data-node-id="${nodeId}"]`);
     await el.waitFor({ state: "visible", timeout: 15_000 });
     const box = await el.boundingBox();
     if (!box) throw new Error(`Node ${nodeId} has no bounding box`);
@@ -295,7 +301,7 @@ export class EditorPage {
   async selectNodeById(nodeId: string): Promise<void> {
     await this.page.keyboard.press("Escape");
     await this.page.waitForTimeout(150);
-    const node = this.page.locator(`[data-node-id="${nodeId}"]`);
+    const node = this.canvas().locator(`[data-node-id="${nodeId}"]`);
     await node.waitFor({ state: "visible", timeout: 15_000 });
     await node.scrollIntoViewIfNeeded();
     const box = await node.boundingBox();
@@ -326,7 +332,7 @@ export class EditorPage {
 
   /** Fallback when BR knob is absent (some card nodes): drag the node frame's bottom-right corner. */
   async resizeCardViaBBoxCorner(nodeId: string): Promise<void> {
-    const node = this.page.locator(`[data-node-id="${nodeId}"]`);
+    const node = this.canvas().locator(`[data-node-id="${nodeId}"]`);
     const box = await node.boundingBox();
     if (!box) throw new Error(`No bbox for ${nodeId}`);
     const transform = await this.getCanvasTransform();
@@ -381,7 +387,7 @@ export class EditorPage {
     await this.switchToNewestDiagramTab();
     let deleted = 0;
     for (const id of [...this.allTrackedNodeIds()].reverse()) {
-      const el = this.page.locator(`[data-node-id="${id}"]`);
+      const el = this.canvas().locator(`[data-node-id="${id}"]`);
       if ((await el.count()) === 0) continue;
       const box = await el.boundingBox();
       if (!box) continue;

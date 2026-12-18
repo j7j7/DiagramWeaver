@@ -9,6 +9,7 @@ import { migratePresentationDecks } from './presentation-primary-slide';
 import { ensureDiagramLayersPersisted } from './layers-utils';
 import { cleanupStaleGroupings } from './grouping-utils';
 import { enrichDiagramResourceMetadata } from './resource-catalog';
+import { decodeViewerJson } from './viewer-url';
 import {
   IMPORT_MAX_JSON_BYTES,
   assertImportJsonTextWithinLimit,
@@ -141,9 +142,7 @@ export function parseViewerParams(
  */
 export function decodeJsonParam(encoded: string): unknown {
   try {
-    // Handle URL-safe base64 encoding
-    const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
-    const decoded = atob(base64);
+    const decoded = decodeViewerJson(encoded);
     
     // Check size limit
     assertImportJsonTextWithinLimit(decoded);

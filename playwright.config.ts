@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:9003";
+const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:9004";
 const headed = process.env.E2E_HEADED === "1" || process.env.E2E_HEADED === "true";
 const headless = process.env.E2E_HEADLESS === "1" || process.env.E2E_HEADLESS === "true";
 

@@ -19,21 +19,34 @@ import { projectVisibleDiagram } from "@/lib/presentation-delta";
 import type { TabState } from "@/hooks/use-diagram-tabs";
 import type { DiagramEditorToastFn } from "@/components/editor/diagram-editor-inner-props";
 import { prepareDiagramDataForJsonExport } from "@/lib/user-defined-objects";
+import { IMPORT_MAX_JSON_BYTES, formatImportMaxJsonSizeMb, getUtf8ByteLength } from "@/lib/import-json-limits";
 
 function getFilenameStem(filename: string) {
   return filename.replace(/\.[^.]+$/, "") || filename;
 }
 
+function downloadJson(json: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export interface CreateDiagramSaveHandlerParams {
   activeTabId: string | null;
-  activeTab: TabState | null;
   getTab: (tabId: string) => TabState | null;
   updateTab: (tabId: string, updates: Partial<TabState>) => void;
   markTabAsSaved: (tabId?: string) => void;
   toast: DiagramEditorToastFn;
-  presentationMasterDiagram: DiagramData | null;
-  presentationDecks: PresentationDeck[];
-  activePresentationDeckId: string | null;
+  getPresentationForTab: (tabId: string) => {
+    masterDiagram: DiagramData | null;
+    decks: PresentationDeck[];
+    activeDeckId: string | null;
+  } | undefined;
 }
 
 /**
@@ -42,22 +55,23 @@ export interface CreateDiagramSaveHandlerParams {
  */
 export function createDiagramSaveHandler({
   activeTabId,
-  activeTab,
   getTab,
   updateTab,
   markTabAsSaved,
   toast,
-  presentationMasterDiagram,
-  presentationDecks,
-  activePresentationDeckId,
+  getPresentationForTab,
 }: CreateDiagramSaveHandlerParams): (tabId?: string) => Promise<boolean> {
   return async (tabId?: string): Promise<boolean> => {
     const targetTabId = (typeof tabId === "string" ? tabId : undefined) ?? activeTabId;
-    const targetTab = targetTabId ? getTab(targetTabId) : activeTab;
-    if (!targetTabId || !targetTab) return false;
+    if (!targetTabId) return false;
+    const targetTab = getTab(targetTabId);
+    if (!targetTab) return false;
 
+    const presentation = getPresentationForTab(targetTabId);
+    const presentationDecks = presentation?.decks ?? [];
+    const activePresentationDeckId = presentation?.activeDeckId;
     const baseForPresentationCompression = projectVisibleDiagram(
-      presentationMasterDiagram ?? targetTab.diagramData,
+      presentation?.masterDiagram ?? targetTab.diagramData,
     );
     const baseNodeMap = buildBaseNodeMap(baseForPresentationCompression);
 
@@ -173,8 +187,18 @@ export function createDiagramSaveHandler({
         d: compactDecks,
       },
     };
-    const jsonString = JSON.stringify(dataToSave, null, 2);
+    const formatted = JSON.stringify(dataToSave, null, 2);
+    const fits = getUtf8ByteLength(formatted) <= IMPORT_MAX_JSON_BYTES;
+    const jsonString = fits ? formatted : JSON.stringify(dataToSave);
     const suggestedName = `${targetTab.name.replace(/\s+/g, "-").toLowerCase()}.json`;
+
+    if (!fits && getUtf8ByteLength(jsonString) > IMPORT_MAX_JSON_BYTES) {
+      // Keep the tab open and the last good file intact, even on Save & Close.
+      const warning = `This diagram exceeds the ${formatImportMaxJsonSizeMb()} import limit even without formatting. ` +
+        "Reduce its size before saving. Download a raw backup anyway? DiagramWeaver cannot reopen it at this size.";
+      if (window.confirm(warning)) downloadJson(jsonString, `${getFilenameStem(suggestedName)}.backup.json`);
+      return false;
+    }
 
     if ("showSaveFilePicker" in window) {
       try {
@@ -207,15 +231,7 @@ export function createDiagramSaveHandler({
       }
     }
 
-    const blob = new Blob([jsonString], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = suggestedName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadJson(jsonString, suggestedName);
     updateTab(targetTabId, { name: getFilenameStem(suggestedName) });
     markTabAsSaved(targetTabId);
     toast({ title: "Diagram Saved", description: "Your diagram has been downloaded." });

@@ -8,7 +8,7 @@
  */
 
 import { createServer } from 'http';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from 'fs';
+import { constants, readFileSync, writeFileSync, mkdirSync, existsSync, lstatSync, unlinkSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { randomBytes, timingSafeEqual } from 'crypto';
@@ -182,6 +182,21 @@ function writeGenericCatalog(catalog) {
   writeFileSync(GENERIC_CATALOG_PATH, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8');
 }
 
+function resolveIconPath(fileName, requireCatalogEntry) {
+  // Accept only a single SVG filename, including when the catalog itself is stale.
+  if (!/^[a-z0-9][a-z0-9_. -]*\.svg$/i.test(fileName)) return null;
+  if (requireCatalogEntry) {
+    const icons = readGenericCatalog().categories?.[LLM_CATEGORY]?.resources ?? [];
+    if (!icons.some((icon) => icon.file === fileName)) return null;
+  }
+  const directory = lstatSync(LLM_ICON_DIR, { throwIfNoEntry: false });
+  if (directory && !directory.isDirectory()) return null;
+  const filePath = join(LLM_ICON_DIR, fileName);
+  const file = lstatSync(filePath, { throwIfNoEntry: false });
+  if (file && (!file.isFile() || file.nlink > 1)) return null;
+  return filePath;
+}
+
 function addIconToCatalog({ name, fileName }) {
   const catalog = readGenericCatalog();
   if (!catalog.categories) catalog.categories = {};
@@ -209,24 +224,9 @@ function addIconToCatalog({ name, fileName }) {
 
 function replaceIconInCatalog({ name, fileName }) {
   const catalog = readGenericCatalog();
-  if (!catalog.categories) catalog.categories = {};
-  if (!catalog.categories[LLM_CATEGORY]) {
-    catalog.categories[LLM_CATEGORY] = {
-      name: 'LLM Generated',
-      path: `generic/${LLM_CATEGORY}`,
-      resources: [],
-    };
-  }
-  const category = catalog.categories[LLM_CATEGORY];
-  const resources = category.resources || [];
-  const idx = resources.findIndex((r) => r.file === fileName);
-  if (idx >= 0) {
-    resources[idx].name = name;
-  } else {
-    resources.push({ name, file: fileName, type: 'shape' });
-    catalog.totalResources = (catalog.totalResources || 0) + 1;
-  }
-  category.resources = resources;
+  const icon = catalog.categories[LLM_CATEGORY].resources.find((icon) => icon.file === fileName);
+  if (!icon) throw new Error('Icon no longer exists in the catalog.');
+  icon.name = name;
   writeGenericCatalog(catalog);
 }
 
@@ -300,7 +300,11 @@ async function handleGenerate(req, res) {
 
   const slug = slugify(name);
   const fileName = replace && replaceFileName ? replaceFileName : `${slug}.svg`;
-  const filePath = join(LLM_ICON_DIR, fileName);
+  const filePath = resolveIconPath(fileName, replace);
+  if (!filePath) {
+    jsonResponse(res, 400, { ok: false, error: 'Invalid icon filename or missing catalog entry.' });
+    return;
+  }
 
   if (existsSync(filePath) && !replace) {
     jsonResponse(res, 409, { ok: false, error: `File already exists: ${fileName}` });
@@ -356,7 +360,11 @@ async function handleConfirm(req, res) {
 
   const slug = slugify(name);
   const fileName = replace && replaceFileName ? replaceFileName : `${slug}.svg`;
-  const filePath = join(LLM_ICON_DIR, fileName);
+  const filePath = resolveIconPath(fileName, replace);
+  if (!filePath) {
+    jsonResponse(res, 400, { ok: false, error: 'Invalid icon filename or missing catalog entry.' });
+    return;
+  }
 
   if (existsSync(filePath) && !replace) {
     jsonResponse(res, 409, { ok: false, error: `File already exists: ${fileName}` });
@@ -368,7 +376,10 @@ async function handleConfirm(req, res) {
     validateSvg(svg);
 
     mkdirSync(LLM_ICON_DIR, { recursive: true });
-    writeFileSync(filePath, `${svg}\n`, 'utf8');
+    const flag = replace
+      ? constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0)
+      : 'wx';
+    writeFileSync(filePath, `${svg}\n`, { encoding: 'utf8', flag });
     if (replace) {
       replaceIconInCatalog({ name, fileName });
     } else {
@@ -412,12 +423,12 @@ async function handleDeleteIcon(req, res) {
 
   const body = await readJsonBody(req);
   const fileName = String(body.fileName ?? '').trim();
-  if (!fileName || !fileName.endsWith('.svg') || fileName.includes('..')) {
-    jsonResponse(res, 400, { ok: false, error: 'Valid fileName is required.' });
+  const filePath = resolveIconPath(fileName, true);
+  if (!filePath) {
+    jsonResponse(res, 400, { ok: false, error: 'Invalid icon filename or missing catalog entry.' });
     return;
   }
 
-  const filePath = join(LLM_ICON_DIR, fileName);
   try {
     if (existsSync(filePath)) {
       unlinkSync(filePath);
@@ -489,7 +500,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`DiagramWeaver maintenance API listening on http://127.0.0.1:${PORT}`);
+  console.log(`DiagramWeaver maintenance API listening on http://127.0.0.1:${server.address().port}`);
   console.log(`  Ollama: ${OLLAMA_URL} (model: ${OLLAMA_MODEL})`);
   if (!MAINTENANCE_PASSWORD) {
     console.warn('  WARNING: MAINTENANCE_PASSWORD is not set — auth will fail.');

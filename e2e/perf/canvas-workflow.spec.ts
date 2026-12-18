@@ -89,7 +89,7 @@ test.describe("Canvas E2E performance workflow", () => {
       await logger.step("close_tab", () => editor.closeActiveTab());
 
       await editor.switchToNewestDiagramTab();
-      const remainingOnTab = await page.locator("[data-node-id]").count();
+      const remainingOnTab = await editor.canvas().locator("[data-node-id]").count();
       expect(remainingOnTab).toBe(0);
 
       logger.finish({ themeName, nodesDeleted: deleted });

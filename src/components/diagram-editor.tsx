@@ -90,7 +90,7 @@ import {
 } from '@/lib/presentation-slide-chain';
 import { computeUnionFitTransformForDiagrams, pruneConnectionsToVisibleNodes } from '@/lib/presentation-viewport-fit';
 import { extractEmbeddedPresentations } from '@/lib/extract-embedded-presentations';
-import { savePresentationsByTab } from '@/lib/presentation-storage';
+import type { PerTabPresentationData } from '@/lib/presentation-storage';
 import { collapsePresentationDecksToOne } from '@/lib/presentation-deck-merge';
 import { createPresentationPrimarySlide } from '@/lib/presentation-primary-slide';
 import {
@@ -310,7 +310,6 @@ export default function DiagramEditor() {
     masterDiagram: DiagramData | null;
     draftDiagram: DiagramData | null;
   }>>({});
-  const presentationPersistTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Last serialized tab diagram on base slide — used to rebase snapshot deltas when the base diagram edits. */
   const presentationPrevBaseJsonRef = React.useRef<string | null>(null);
   const lastRestoredStackRef = React.useRef<string | null>(null);
@@ -507,6 +506,10 @@ export default function DiagramEditor() {
 
   // Tab management
   const {
+    saveWorkspace,
+    storageWarning,
+    storedPresentations,
+    onLoadError,
     tabs,
     activeTabId,
     isLoaded,
@@ -528,6 +531,8 @@ export default function DiagramEditor() {
   });
 
   usePresentationStorageHydration({
+    storedPresentations,
+    onLoadError,
     isLoaded,
     presentationStorageHydrated,
     setPresentationStorageHydrated,
@@ -1488,48 +1493,26 @@ export default function DiagramEditor() {
     presentationDraftDiagram,
   ]);
 
-  // Persist presentations for all tabs whenever per-tab state changes (debounced 600 ms).
-  // Keep this effect after ref sync so writes always include latest tab state.
+  // Capture tabs and their slides together after the active tab ref has synced.
   React.useEffect(() => {
-    if (!isLoaded || !presentationStorageHydrated || !activeTabId) return;
-    if (presentationPersistTimeoutRef.current) {
-      clearTimeout(presentationPersistTimeoutRef.current);
-    }
-
-    presentationPersistTimeoutRef.current = setTimeout(() => {
-      presentationPersistTimeoutRef.current = null;
-      const liveTabIds = new Set(tabs.map((tab) => tab.id));
-      const snapshot: Record<string, { decks: PresentationDeck[]; activeDeckId: string | null; activeSlideId?: string | null }> = {};
-      for (const [tabId, state] of Object.entries(presentationStateByTabRef.current)) {
-        if (liveTabIds.has(tabId) && state.decks.length > 0) {
-          snapshot[tabId] = {
+    if (!presentationStorageHydrated || !activeTabId) return;
+    const timer = setTimeout(() => {
+      const snapshot: PerTabPresentationData = {};
+      for (const { id } of tabs) {
+        const state = presentationStateByTabRef.current[id];
+        if (state?.decks.length) {
+          snapshot[id] = {
             decks: state.decks,
             activeDeckId: state.activeDeckId,
             activeSlideId: state.activeSlideId ?? undefined,
           };
         }
       }
-      savePresentationsByTab(snapshot).catch(() => { /* silent */ });
-    }, 600);
-
-    return () => {
-      if (presentationPersistTimeoutRef.current) {
-        clearTimeout(presentationPersistTimeoutRef.current);
-        presentationPersistTimeoutRef.current = null;
-      }
-    };
-  }, [
-    activeTabId,
-    isLoaded,
-    presentationStorageHydrated,
-    presentationDecks,
-    activePresentationDeckId,
-    activePresentationSlideId,
-    selectedPresentationSlideIds,
-    presentationMasterDiagram,
-    presentationDraftDiagram,
-    tabs,
-  ]);
+      saveWorkspace(snapshot);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [saveWorkspace, tabs, activeTabId, presentationStorageHydrated, presentationDecks,
+    activePresentationDeckId, activePresentationSlideId]);
 
   // When animation toggle-on-click mode is on: show animations only for selected node's chain. Nothing selected = no animations.
   const effectiveAnimationFilterIds = React.useMemo(() => {
@@ -3050,14 +3033,13 @@ export default function DiagramEditor() {
 
   const handleSave = createDiagramSaveHandler({
     activeTabId,
-    activeTab,
     getTab,
     updateTab,
     markTabAsSaved,
     toast: toast as DiagramEditorToastFn,
-    presentationMasterDiagram,
-    presentationDecks,
-    activePresentationDeckId,
+    getPresentationForTab: (tabId) => tabId === activeTabId
+      ? { masterDiagram: presentationMasterDiagram, decks: presentationDecks, activeDeckId: activePresentationDeckId }
+      : presentationStateByTabRef.current[tabId],
   });
 
   const handleLoadClick = () => {
@@ -6019,6 +6001,11 @@ export default function DiagramEditor() {
       onTutorialFinish={handleTutorialFinish}
       onLoadTutorialExample={handleLoadTutorialExample}
     >
+      {storageWarning && (
+        <div role="alert" className="fixed bottom-3 left-1/2 z-50 max-w-lg -translate-x-1/2 rounded-md bg-destructive px-4 py-2 text-sm text-destructive-foreground shadow">
+          {storageWarning}
+        </div>
+      )}
       <DiagramEditorInner
         canPasteFromMenu={canPasteFromMenu}
         isMobile={isMobile}

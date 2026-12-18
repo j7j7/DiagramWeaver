@@ -1,117 +1,123 @@
-/**
- * IndexedDB-backed storage for diagram tabs.
- * Replaces localStorage for tab persistence to avoid quota limits (~5–10MB).
- * IndexedDB typically has a much larger quota (hundreds of MB).
- */
+import type { PerTabPresentationData } from './presentation-storage';
 
 const DB_NAME = 'DiagramWeaver';
-const DB_VERSION = 1;
-const STORE_NAME = 'tabs';
-const TABS_KEY = 'tabs';
-const ACTIVE_TAB_KEY = 'activeTabId';
+const STORE = 'tabs';
+const TABS = 'tabs';
+const ACTIVE = 'activeTabId';
+const DECKS = 'presentation:decks-by-tab';
+const REVISION = 'workspace:revision';
+const LS_TABS = 'dw:tabs';
+const LS_ACTIVE = 'dw:activeTabId';
 
-const LS_TABS_KEY = 'dw:tabs';
-const LS_ACTIVE_KEY = 'dw:activeTabId';
-
-export interface StoredTabPayload {
+export interface StoredWorkspace {
   tabs: unknown[];
   activeTabId: string | null;
+  presentations?: unknown;
+  revision: number;
 }
+
+export class WorkspaceConflict extends Error {}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open(DB_NAME, 1);
     request.onerror = () => reject(request.error);
     request.onsuccess = () => resolve(request.result);
-    request.onupgradeneeded = (e) => {
-      const db = (e.target as IDBOpenDBRequest).result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-    };
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
   });
 }
 
-export async function loadTabsFromIndexedDB(): Promise<StoredTabPayload | null> {
+function validateWorkspace(value: StoredWorkspace): StoredWorkspace {
+  if (!Array.isArray(value.tabs) || !value.tabs.length || !Number.isSafeInteger(value.revision)) {
+    throw new Error('Invalid saved workspace');
+  }
+  return value;
+}
+
+// Read the revision and both halves of the workspace from the same snapshot.
+export async function loadTabsFromIndexedDB(): Promise<StoredWorkspace | null> {
   const db = await openDb();
   try {
-    const [tabs, activeTabId] = await new Promise<
-      [unknown[] | undefined, string | null | undefined]
-    >((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const reqTabs = store.get(TABS_KEY);
-      const reqActive = store.get(ACTIVE_TAB_KEY);
-      let count = 0;
-      const check = () => {
-        if (++count === 2) resolve([reqTabs.result, reqActive.result ?? null]);
+    const result = await new Promise<StoredWorkspace | null>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readonly');
+      const store = tx.objectStore(STORE);
+      const tabs = store.get(TABS);
+      const active = store.get(ACTIVE);
+      const decks = store.get(DECKS);
+      const revision = store.get(REVISION);
+      tx.onabort = () => reject(tx.error ?? new Error('Workspace read aborted'));
+      tx.oncomplete = () => {
+        if (tabs.result === undefined && revision.result === undefined && decks.result === undefined) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          tabs: tabs.result,
+          activeTabId: active.result ?? null,
+          presentations: decks.result,
+          revision: revision.result ?? 0,
+        });
       };
-      reqTabs.onsuccess = reqActive.onsuccess = check;
-      tx.onerror = () => reject(tx.error);
     });
-    if (tabs && Array.isArray(tabs) && tabs.length > 0) {
-      return { tabs, activeTabId: activeTabId ?? null };
-    }
-    return null;
+    return result && validateWorkspace(result);
   } finally {
     db.close();
   }
 }
 
-export async function saveTabsToIndexedDB(
-  payload: StoredTabPayload
-): Promise<void> {
+type WorkspaceWrite = StoredWorkspace & { presentations: PerTabPresentationData };
+
+export async function saveTabsToIndexedDB(payload: WorkspaceWrite): Promise<void> {
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(payload.tabs, TABS_KEY);
-      store.put(payload.activeTabId, ACTIVE_TAB_KEY);
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const current = store.get(REVISION);
+      let failure: unknown;
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error('Workspace write aborted'));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      current.onsuccess = () => {
+        try {
+          if ((current.result ?? 0) !== payload.revision) throw new WorkspaceConflict();
+          store.put(payload.tabs, TABS);
+          store.put(payload.activeTabId, ACTIVE);
+          store.put(payload.presentations, DECKS);
+          store.put(payload.revision + 1, REVISION);
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      };
     });
   } finally {
     db.close();
   }
 }
 
-/** Load from legacy localStorage and clear it after successful migration. */
-export function loadTabsFromLocalStorage(): StoredTabPayload | null {
-  if (typeof localStorage === 'undefined') return null;
-  try {
-    const savedTabs = localStorage.getItem(LS_TABS_KEY);
-    const savedActiveTabId = localStorage.getItem(LS_ACTIVE_KEY);
-    if (!savedTabs) return null;
-    const tabs = JSON.parse(savedTabs);
-    if (!Array.isArray(tabs) || tabs.length === 0) return null;
-    return {
-      tabs,
-      activeTabId: savedActiveTabId || null,
-    };
-  } catch {
-    return null;
-  }
+export function loadTabsFromLocalStorage(): StoredWorkspace | null {
+  const raw = localStorage.getItem(LS_TABS);
+  if (raw === null) return null;
+  const saved = JSON.parse(raw);
+  // Older versions stored just the tab array and kept the active ID separately.
+  return validateWorkspace(Array.isArray(saved)
+    ? { tabs: saved, activeTabId: localStorage.getItem(LS_ACTIVE), revision: 0 }
+    : saved);
 }
 
-/** Remove tab data from localStorage after migration to IndexedDB. */
 export function clearTabsFromLocalStorage(): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.removeItem(LS_TABS_KEY);
-    localStorage.removeItem(LS_ACTIVE_KEY);
-  } catch {
-    // Ignore
-  }
+  localStorage.removeItem(LS_TABS);
+  localStorage.removeItem(LS_ACTIVE);
 }
 
-/** Save to localStorage (fallback when IndexedDB unavailable). */
-export function saveTabsToLocalStorage(payload: StoredTabPayload): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(LS_TABS_KEY, JSON.stringify(payload.tabs));
-    localStorage.setItem(LS_ACTIVE_KEY, payload.activeTabId ?? '');
-  } catch {
-    // Ignore
+export async function saveTabsToLocalStorage(payload: WorkspaceWrite): Promise<void> {
+  const write = () => {
+    if ((loadTabsFromLocalStorage()?.revision ?? 0) !== payload.revision) throw new WorkspaceConflict();
+    localStorage.setItem(LS_TABS, JSON.stringify({ ...payload, revision: payload.revision + 1 }));
+  };
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    await navigator.locks.request('DiagramWeaver:workspace', write);
+  } else {
+    write();
   }
 }

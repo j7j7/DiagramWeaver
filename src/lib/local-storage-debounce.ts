@@ -5,7 +5,7 @@
  * especially useful for settings that change frequently (e.g., panel sizes, toggles)
  */
 
-const debounceTimers = new Map<string, NodeJS.Timeout>();
+const pendingWrites = new Map<string, { value: string; timer: ReturnType<typeof setTimeout> }>();
 
 /**
  * Debounced localStorage.setItem with customizable delay
@@ -15,24 +15,10 @@ const debounceTimers = new Map<string, NodeJS.Timeout>();
  * @param delay - Debounce delay in milliseconds (default: 500ms)
  */
 export function setItemDebounced(key: string, value: string, delay: number = 500): void {
-  // Clear any existing timer for this key
-  const existingTimer = debounceTimers.get(key);
-  if (existingTimer) {
-    clearTimeout(existingTimer);
-  }
-
-  // Set a new timer
-  const timer = setTimeout(() => {
-    try {
-      localStorage.setItem(key, value);
-    } catch (error) {
-      console.error(`Failed to set localStorage key "${key}":`, error);
-    }
-    // Clean up the timer reference
-    debounceTimers.delete(key);
-  }, delay);
-
-  debounceTimers.set(key, timer);
+  const pending = pendingWrites.get(key);
+  if (pending) clearTimeout(pending.timer);
+  const timer = setTimeout(() => setItemImmediate(key, value), delay);
+  pendingWrites.set(key, { value, timer });
 }
 
 /**
@@ -40,10 +26,7 @@ export function setItemDebounced(key: string, value: string, delay: number = 500
  * Useful when the page is about to unload
  */
 export function flushPendingWrites(): void {
-  debounceTimers.forEach((timer, key) => {
-    clearTimeout(timer);
-    debounceTimers.delete(key);
-  });
+  pendingWrites.forEach(({ value }, key) => setItemImmediate(key, value));
 }
 
 /**
@@ -69,6 +52,11 @@ export function getItemSafe(key: string): string | null {
  * @returns true if successful, false otherwise
  */
 export function setItemImmediate(key: string, value: string): boolean {
+  const pending = pendingWrites.get(key);
+  if (pending) {
+    clearTimeout(pending.timer);
+    pendingWrites.delete(key);
+  }
   try {
     localStorage.setItem(key, value);
     return true;
@@ -122,4 +110,5 @@ export function getJSONSafe<T>(key: string, defaultValue: T): T {
 // Flush pending writes on page unload
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', flushPendingWrites);
+  window.addEventListener('pagehide', flushPendingWrites);
 }

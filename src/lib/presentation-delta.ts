@@ -13,6 +13,8 @@ function unescapePathSegment(segment: string): string {
   return segment.replace(/~1/g, '/').replace(/~0/g, '~');
 }
 
+const reservedPathKeys = new Set(['__proto__', 'constructor', 'prototype']);
+
 function deepClone<T>(value: T): T {
   if (value === undefined) return value;
 
@@ -61,6 +63,14 @@ function buildDeltaRecursive(
   const baseKeys = new Set(Object.keys(base));
   const currentKeys = new Set(Object.keys(current));
 
+  // A user variable can have a reserved name. Keep it as data, never a patch path.
+  for (const key of reservedPathKeys) {
+    if (baseKeys.has(key) || currentKeys.has(key)) {
+      operations.push({ op: 'replace', path, value: deepClone(current) });
+      return;
+    }
+  }
+
   for (const key of baseKeys) {
     if (!currentKeys.has(key)) {
       const nextPath = `${path}/${escapePathSegment(key)}`;
@@ -86,38 +96,40 @@ function normalizePath(path: string): string[] {
     .map((segment) => unescapePathSegment(segment));
 }
 
+function canAddress(target: unknown, key: string): target is Record<string, unknown> {
+  if (!target || typeof target !== 'object') return false;
+  if (!Array.isArray(target)) return true;
+  return /^(0|[1-9]\d*)$/.test(key) && Number(key) <= target.length;
+}
+
 function setByPath(target: unknown, path: string[], value: unknown): void {
   if (path.length === 0) return;
-  let cursor: any = target;
+  let cursor = target;
   for (let i = 0; i < path.length - 1; i += 1) {
     const segment = path[i];
     const nextSegment = path[i + 1];
-    if (!(segment in cursor) || cursor[segment] === undefined || cursor[segment] === null) {
+    if (!canAddress(cursor, segment)) return;
+    if (!Object.hasOwn(cursor, segment) || cursor[segment] == null) {
       cursor[segment] = /^\d+$/.test(nextSegment) ? [] : {};
     }
     cursor = cursor[segment];
   }
   const last = path[path.length - 1];
-  if (Array.isArray(cursor) && /^\d+$/.test(last)) {
-    cursor[Number(last)] = value;
-  } else {
-    cursor[last] = value;
-  }
+  if (canAddress(cursor, last)) cursor[last] = value;
 }
 
 function removeByPath(target: unknown, path: string[]): void {
   if (path.length === 0) return;
-  let cursor: any = target;
+  let cursor = target;
   for (let i = 0; i < path.length - 1; i += 1) {
     const segment = path[i];
-    if (!(segment in cursor)) return;
+    if (!canAddress(cursor, segment) || !Object.hasOwn(cursor, segment)) return;
     cursor = cursor[segment];
-    if (cursor === undefined || cursor === null) return;
   }
   const last = path[path.length - 1];
-  if (Array.isArray(cursor) && /^\d+$/.test(last)) {
-    const index = Number(last);
-    if (index >= 0 && index < cursor.length) cursor.splice(index, 1);
+  if (!canAddress(cursor, last) || !Object.hasOwn(cursor, last)) return;
+  if (Array.isArray(cursor)) {
+    cursor.splice(Number(last), 1);
     return;
   }
   delete cursor[last];
@@ -151,6 +163,9 @@ export function applyDiagramDelta(baseDiagram: DiagramData, delta: DiagramDelta)
 
   for (const operation of delta.operations) {
     const path = normalizePath(operation.path);
+    // Imported slides may contain arbitrary paths. Ignore invalid operations without
+    // preventing valid changes on the same slide from being applied.
+    if (path.some((key) => reservedPathKeys.has(key))) continue;
 
     if (path.length === 0 && operation.op === 'replace') {
       next = deepClone(operation.value as DiagramData);

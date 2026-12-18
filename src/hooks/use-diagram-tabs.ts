@@ -1,15 +1,17 @@
 "use client";
-import { useState, useCallback, useEffect, useRef, useLayoutEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef, useLayoutEffect } from 'react';
 import type { DiagramData } from '@/lib/types';
 import type { SelectedItem } from '@/components/editor/diagram-editor-types';
 import { ensureConnectionIds } from '@/lib/connection-order-utils';
 import {
+  WorkspaceConflict,
   loadTabsFromIndexedDB,
   saveTabsToIndexedDB,
   saveTabsToLocalStorage,
   loadTabsFromLocalStorage,
   clearTabsFromLocalStorage,
 } from '@/lib/tab-storage';
+import type { PerTabPresentationData } from '@/lib/presentation-storage';
 import { enrichDiagramResourceMetadata } from '@/lib/resource-catalog';
 
 /** Reserved label for the interactive tutorial diagram tab (only one such tab exists). */
@@ -43,55 +45,31 @@ interface UseDiagramTabsOptions {
   onToast: (message: { title: string; description: string }) => void;
 }
 
-function parseStoredTabs(
-  parsedTabs: (TabState & { historyRef?: { history: string[]; index: number } })[],
-  historyRefs: React.MutableRefObject<Record<string, { history: string[]; index: number }>>
-): TabState[] {
-  parsedTabs.forEach((tab) => {
-    if (tab.historyRef?.history?.length) {
-      historyRefs.current[tab.id] = tab.historyRef;
-    } else if (tab.diagramData) {
-      historyRefs.current[tab.id] = {
-        history: [JSON.stringify(tab.diagramData)],
-        index: 0,
-      };
-    }
-  });
-  return parsedTabs.map((tab: TabState & { historyRef?: unknown }) => {
-    const { historyRef: _, ...rest } = tab;
-    const diagramData = rest.diagramData
-      ? { ...rest.diagramData, connections: ensureConnectionIds(rest.diagramData.connections || []) }
-      : rest.diagramData;
-    return {
-      ...rest,
-      diagramData,
-      selectedItemIds: new Set(rest.selectedItemIds || []),
-      savedDataHash: JSON.stringify(rest.diagramData),
-      hasUnsavedPresentations: rest.hasUnsavedPresentations === true,
-      isTutorialTab:
-        rest.isTutorialTab === true ||
-        (typeof rest.name === 'string' && rest.name === TUTORIAL_TAB_NAME),
-    };
-  });
-}
+type StoredTab = TabState & { historyRef?: { history: string[]; index: number } };
 
-async function enrichStoredTabs(
-  tabs: TabState[],
-  historyRefs: React.MutableRefObject<Record<string, { history: string[]; index: number }>>
-): Promise<TabState[]> {
-  return Promise.all(
-    tabs.map(async (tab) => {
-      const diagramData = await enrichDiagramResourceMetadata(tab.diagramData);
-      if (diagramData !== tab.diagramData) {
-        historyRefs.current[tab.id] = {
-          history: [JSON.stringify(diagramData)],
-          index: 0,
-        };
-        return { ...tab, diagramData };
-      }
-      return tab;
-    })
-  );
+async function restoreTab(stored: StoredTab, enrich: boolean): Promise<TabState> {
+  if (!stored?.id || !Array.isArray(stored.diagramData?.nodes)) throw new Error('Invalid saved tab');
+  const { historyRef, ...tab } = stored;
+  const original = tab.diagramData;
+  const normalized = { ...original, connections: ensureConnectionIds(original.connections || []) };
+  const diagramData = enrich ? await enrichDiagramResourceMetadata(normalized) : normalized;
+  const current = JSON.stringify(diagramData);
+  // IDs and catalog metadata can change during restore. Only advance a clean
+  // tab's saved baseline. An unsaved edit must still trigger Save & Close.
+  const clean = tab.savedDataHash == null || tab.savedDataHash === JSON.stringify(original);
+  const stack = historyRef?.history?.length && diagramData === normalized
+    ? historyRef
+    : { history: [current], index: 0 };
+  return {
+    ...tab,
+    diagramData,
+    selectedItemIds: new Set(tab.selectedItemIds || []),
+    savedDataHash: clean ? current : tab.savedDataHash,
+    history: stack.history,
+    historyIndex: stack.index,
+    hasUnsavedPresentations: tab.hasUnsavedPresentations === true,
+    isTutorialTab: tab.isTutorialTab === true || tab.name === TUTORIAL_TAB_NAME,
+  };
 }
 
 export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
@@ -99,7 +77,18 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const historyRefs = useRef<Record<string, { history: string[]; index: number }>>({});
-  const persistTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [storedPresentations, setStoredPresentations] = useState<unknown>();
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const revision = useRef(0);
+  const migrateLocal = useRef(false);
+  const paused = useRef(false);
+  const interacted = useRef(false);
+  const writeQueue = useRef(Promise.resolve());
+  const onLoadError = useCallback((error: unknown) => {
+    paused.current = true;
+    console.warn('Workspace recovery failed', error);
+    setStorageWarning('Could not restore the workspace. Autosave is paused. Save any changes to files before reloading.');
+  }, []);
   const focusTutorialAfterEnsureRef = useRef(false);
 
   const createNewTab = useCallback(
@@ -122,7 +111,7 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
         isConnectMode: false,
         jsonPanelOpen: false,
         canvasTransform: { x: 0, y: 0, k: 1 },
-        savedDataHash: JSON.stringify(initialDiagram),
+        savedDataHash: initialHistory[0],
         hasUnsavedPresentations: false,
         isTutorialTab: opts?.isTutorialTab === true,
       };
@@ -130,186 +119,94 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
     [],
   );
 
-  // Initialize tabs from IndexedDB (with localStorage migration)
   useEffect(() => {
     if (!isClient) return;
-
-    // No IndexedDB (e.g. old browser, worker): use localStorage fallback
-    if (typeof indexedDB === 'undefined') {
-      try {
-        const lsPayload = loadTabsFromLocalStorage();
-        if (lsPayload && lsPayload.tabs.length > 0) {
-          const cleanedTabs = parseStoredTabs(
-            lsPayload.tabs as (TabState & { historyRef?: { history: string[]; index: number } })[],
-            historyRefs
-          );
-          setTabs(cleanedTabs);
-          const active =
-            lsPayload.activeTabId && cleanedTabs.some((t) => t.id === lsPayload.activeTabId)
-              ? lsPayload.activeTabId
-              : cleanedTabs[0].id;
-          setActiveTabId(active);
-        } else {
-          const defaultTab = createNewTab('Diagram 1');
-          setTabs([defaultTab]);
-          setActiveTabId(defaultTab.id);
-        }
-      } catch {
-        const defaultTab = createNewTab('Diagram 1');
-        setTabs([defaultTab]);
-        setActiveTabId(defaultTab.id);
-      }
-      setIsLoaded(true);
-      return;
+    // Restoring a workspace also generates thumbnails and syncs history. Those
+    // effects alone must not advance the revision in a second, untouched window.
+    const controller = new AbortController();
+    const markInteracted = () => {
+      interacted.current = true;
+      controller.abort();
+    };
+    for (const event of ['pointerdown', 'keydown', 'click', 'input', 'wheel', 'drop', 'paste', 'mobileDrop']) {
+      window.addEventListener(event, markInteracted, { capture: true, passive: true, signal: controller.signal });
     }
-
     let cancelled = false;
-
     async function load() {
       try {
-        // 1. Try IndexedDB first
-        const idbPayload = await loadTabsFromIndexedDB();
+        const hasDb = typeof indexedDB !== 'undefined';
+        const current = hasDb ? await loadTabsFromIndexedDB() : null;
         if (cancelled) return;
-
-        if (idbPayload && idbPayload.tabs.length > 0) {
-          const cleanedTabs = await enrichStoredTabs(
-            parseStoredTabs(
-              idbPayload.tabs as (TabState & { historyRef?: { history: string[]; index: number } })[],
-              historyRefs
-            ),
-            historyRefs
-          );
+        const saved = current ?? loadTabsFromLocalStorage();
+        if (saved) {
+          const restored = await Promise.all(saved.tabs.map(tab => restoreTab(tab as StoredTab, hasDb)));
           if (cancelled) return;
-          setTabs(cleanedTabs);
-          const active =
-            idbPayload.activeTabId && cleanedTabs.some((t) => t.id === idbPayload.activeTabId)
-              ? idbPayload.activeTabId
-              : cleanedTabs[0].id;
-          setActiveTabId(active);
+          for (const tab of restored) {
+            historyRefs.current[tab.id] = { history: tab.history, index: tab.historyIndex };
+          }
+          migrateLocal.current = hasDb && !current;
+          revision.current = migrateLocal.current ? 0 : saved.revision;
+          setStoredPresentations(saved.presentations);
+          setTabs(restored);
+          setActiveTabId(restored.find(t => t.id === saved.activeTabId)?.id ?? restored[0].id);
           setIsLoaded(true);
           return;
         }
-
-        // 2. Migrate from localStorage if IndexedDB empty
-        const lsPayload = loadTabsFromLocalStorage();
-        if (cancelled) return;
-
-        if (lsPayload && lsPayload.tabs.length > 0) {
-          const cleanedTabs = await enrichStoredTabs(
-            parseStoredTabs(
-              lsPayload.tabs as (TabState & { historyRef?: { history: string[]; index: number } })[],
-              historyRefs
-            ),
-            historyRefs
-          );
-          if (cancelled) return;
-          setTabs(cleanedTabs);
-          const active =
-            lsPayload.activeTabId && cleanedTabs.some((t) => t.id === lsPayload.activeTabId)
-              ? lsPayload.activeTabId
-              : cleanedTabs[0].id;
-          setActiveTabId(active);
-          clearTabsFromLocalStorage();
-          // Persist to IndexedDB on next effect
-          setIsLoaded(true);
-          return;
-        }
-
-        // 3. Default tab
-        const defaultTab = createNewTab('Diagram 1');
-        setTabs([defaultTab]);
-        setActiveTabId(defaultTab.id);
       } catch (error) {
-        console.warn('Failed to load tabs:', error);
-        const defaultTab = createNewTab('Diagram 1');
-        setTabs([defaultTab]);
-        setActiveTabId(defaultTab.id);
-      } finally {
-        if (!cancelled) setIsLoaded(true);
+        if (cancelled) return;
+        onLoadError(error);
+        setStoredPresentations({});
       }
+      const tab = createNewTab('Diagram 1');
+      setTabs([tab]);
+      setActiveTabId(tab.id);
+      setIsLoaded(true);
     }
-
-    load();
+    void load();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [isClient, createNewTab]);
+  }, [isClient, createNewTab, onLoadError]);
 
-  // Persist tabs (IndexedDB when available, else localStorage)
-  useEffect(() => {
-    if (!isClient || !isLoaded || tabs.length === 0) return;
-
-    const buildPayload = (includeHistory: boolean) => {
-      const tabsToStore = tabs.map((tab) => {
-        const base = {
-          ...tab,
-          selectedItemIds: Array.from(tab.selectedItemIds),
-        };
-        return includeHistory
-          ? { ...base, historyRef: historyRefs.current[tab.id] }
-          : base;
-      });
-      return { tabs: tabsToStore, activeTabId };
-    };
-
-    const PERSIST_DEBOUNCE_MS = 400;
-
-    if (persistTimeoutRef.current) {
-      clearTimeout(persistTimeoutRef.current);
-    }
-
-    persistTimeoutRef.current = setTimeout(async () => {
-      persistTimeoutRef.current = null;
-
-      if (typeof indexedDB === 'undefined') {
-        try {
-          saveTabsToLocalStorage(buildPayload(true));
-        } catch (error) {
-          const isQuotaExceeded =
-            error instanceof DOMException && error.name === 'QuotaExceededError';
-          if (isQuotaExceeded) {
-            try {
-              saveTabsToLocalStorage(buildPayload(false));
-            } catch {
-              onToast({
-                title: 'Storage full',
-                description:
-                  'Could not save tabs. Try closing some tabs, exporting diagrams, or clearing site data.',
-              });
-            }
-          }
-        }
-        return;
-      }
-
+  // Serialize overlapping commits from this window. Other windows must still
+  // match the revision read at startup or returned by the last successful save.
+  const saveWorkspace = useCallback((presentations: PerTabPresentationData) => {
+    if (paused.current || !isLoaded || !tabs.length) return;
+    if (revision.current > 0 && !interacted.current) return;
+    const rows = tabs.map(tab => ({
+      ...tab,
+      selectedItemIds: Array.from(tab.selectedItemIds),
+      historyRef: historyRefs.current[tab.id],
+    }));
+    writeQueue.current = writeQueue.current.then(async () => {
+      if (paused.current) return;
+      const save = typeof indexedDB === 'undefined' ? saveTabsToLocalStorage : saveTabsToIndexedDB;
+      const payload = { tabs: rows, activeTabId, presentations, revision: revision.current };
       try {
-        await saveTabsToIndexedDB(buildPayload(true));
+        await save(payload);
       } catch (error) {
-        const isQuotaExceeded =
-          error instanceof DOMException && error.name === 'QuotaExceededError';
-        if (isQuotaExceeded) {
-          try {
-            await saveTabsToIndexedDB(buildPayload(false));
-          } catch {
-            onToast({
-              title: 'Storage full',
-              description:
-                'Could not save tabs. Try closing some tabs, exporting diagrams, or clearing site data.',
-            });
-          }
-        } else {
-          console.warn('Failed to save tabs to IndexedDB:', error);
-        }
+        if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
+        const withoutHistory = rows.map(({ history, historyRef, historyIndex, ...rest }) => rest);
+        await save({ ...payload, tabs: withoutHistory });
       }
-    }, PERSIST_DEBOUNCE_MS);
-
-    return () => {
-      if (persistTimeoutRef.current) {
-        clearTimeout(persistTimeoutRef.current);
-        persistTimeoutRef.current = null;
+      revision.current++;
+      setStorageWarning(null);
+      setStoredPresentations(undefined);
+      if (migrateLocal.current) {
+        migrateLocal.current = false;
+        clearTabsFromLocalStorage();
       }
-    };
-  }, [tabs, activeTabId, isClient, isLoaded, onToast]);
+    }).catch((error: unknown) => {
+      if (error instanceof WorkspaceConflict) {
+        paused.current = true;
+        setStorageWarning('Another window saved a newer workspace. Autosave is paused here. Save changes to files before reloading.');
+      } else {
+        console.warn('Could not save workspace', error);
+        setStorageWarning('Autosave failed. Save diagrams to files before closing or reloading.');
+      }
+    });
+  }, [tabs, activeTabId, isLoaded]);
 
   const createTab = useCallback(
     (options?: {
@@ -467,14 +364,27 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
     }));
   }, [activeTabId]);
 
-  return {
-    tabs: tabs.map((t) => ({
+  const fingerprints = useRef(new WeakMap<DiagramData, string>());
+  const tabSummaries = useMemo(() => tabs.map((t) => {
+    let fingerprint = fingerprints.current.get(t.diagramData);
+    if (fingerprint === undefined) {
+      fingerprint = JSON.stringify(t.diagramData);
+      fingerprints.current.set(t.diagramData, fingerprint);
+    }
+    return {
       id: t.id,
       name: t.name,
-      isModified:
-        t.savedDataHash !== JSON.stringify(t.diagramData) || t.hasUnsavedPresentations === true,
+      isModified: t.savedDataHash !== fingerprint || t.hasUnsavedPresentations === true,
       isTutorialTab: t.isTutorialTab === true,
-    })),
+    };
+  }), [tabs]);
+
+  return {
+    tabs: tabSummaries,
+    saveWorkspace,
+    storageWarning,
+    storedPresentations,
+    onLoadError,
     activeTabId,
     isLoaded,
     activeTab: getActiveTab(),

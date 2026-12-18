@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useEffect, useEffectEvent, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { DiagramData, PresentationDeck } from "@/lib/types";
 import { loadPresentationsByTab } from "@/lib/presentation-storage";
 import { collapsePresentationDecksToOne } from "@/lib/presentation-deck-merge";
@@ -20,12 +20,14 @@ type TabPresentationState = Record<
 export interface UsePresentationStorageHydrationParams {
   isLoaded: boolean;
   presentationStorageHydrated: boolean;
+  storedPresentations?: unknown;
   setPresentationStorageHydrated: Dispatch<SetStateAction<boolean>>;
   activeTabId: string | null;
   presentationStateByTabRef: MutableRefObject<TabPresentationState>;
   setPresentationDecks: Dispatch<SetStateAction<PresentationDeck[]>>;
   setActivePresentationDeckId: Dispatch<SetStateAction<string | null>>;
   setActivePresentationSlideId: Dispatch<SetStateAction<string | null>>;
+  onLoadError?: (error: unknown) => void;
 }
 
 /**
@@ -34,31 +36,34 @@ export interface UsePresentationStorageHydrationParams {
 export function usePresentationStorageHydration({
   isLoaded,
   presentationStorageHydrated,
+  storedPresentations,
   setPresentationStorageHydrated,
   activeTabId,
   presentationStateByTabRef,
   setPresentationDecks,
   setActivePresentationDeckId,
   setActivePresentationSlideId,
+  onLoadError,
 }: UsePresentationStorageHydrationParams): void {
-  const presentationHydrationStartedRef = useRef(false);
+  // Storage returns all tabs. Resolve the active one when the read completes.
+  const currentTabId = useEffectEvent(() => activeTabId);
 
   useEffect(() => {
-    if (!isLoaded || presentationStorageHydrated || presentationHydrationStartedRef.current) return;
-    presentationHydrationStartedRef.current = true;
+    if (!isLoaded || presentationStorageHydrated) return;
 
     let cancelled = false;
 
-    loadPresentationsByTab()
+    loadPresentationsByTab(storedPresentations)
       .then((byTab) => {
         if (cancelled || !byTab) return;
 
+        const id = currentTabId();
         for (const [tabId, entry] of Object.entries(byTab)) {
           const collapsed = collapsePresentationDecksToOne(entry.decks, entry.activeDeckId);
           const existing = presentationStateByTabRef.current[tabId];
           const deckForTab = collapsed.decks.find((d) => d.id === collapsed.activeDeckId) ?? collapsed.decks[0];
           const primaryId = deckForTab?.slides[0]?.id ?? null;
-          const loadedSlideId = entry.activeSlideId ?? existing?.activeSlideId ?? primaryId;
+          const loadedSlideId = entry.activeSlideId ?? (tabId === id ? primaryId : existing?.activeSlideId ?? primaryId);
           presentationStateByTabRef.current[tabId] = {
             decks: collapsed.decks,
             activeDeckId: collapsed.activeDeckId,
@@ -69,18 +74,15 @@ export function usePresentationStorageHydration({
           };
         }
 
-        if (activeTabId && byTab[activeTabId]) {
-          const collapsed = collapsePresentationDecksToOne(byTab[activeTabId].decks, byTab[activeTabId].activeDeckId);
-          setPresentationDecks(collapsed.decks);
-          setActivePresentationDeckId(collapsed.activeDeckId);
-          const deckNow =
-            collapsed.decks.find((d) => d.id === collapsed.activeDeckId) ?? collapsed.decks[0];
-          const primaryNow = deckNow?.slides[0]?.id ?? null;
-          setActivePresentationSlideId(byTab[activeTabId].activeSlideId ?? primaryNow);
+        if (id && byTab[id]) {
+          const restored = presentationStateByTabRef.current[id];
+          setPresentationDecks(restored.decks);
+          setActivePresentationDeckId(restored.activeDeckId);
+          setActivePresentationSlideId(restored.activeSlideId);
         }
       })
-      .catch(() => {
-        /* Storage unavailable; keep in-memory behavior. */
+      .catch((error: unknown) => {
+        if (!cancelled) onLoadError?.(error);
       })
       .finally(() => {
         if (!cancelled) {
@@ -94,7 +96,8 @@ export function usePresentationStorageHydration({
   }, [
     isLoaded,
     presentationStorageHydrated,
-    activeTabId,
+    storedPresentations,
+    onLoadError,
     presentationStateByTabRef,
     setPresentationDecks,
     setActivePresentationDeckId,

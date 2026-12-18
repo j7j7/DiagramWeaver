@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Copy, Check, ExternalLink } from 'lucide-react';
 import type { DiagramData } from '@/lib/types';
 import { prepareDiagramDataForJsonExport } from '@/lib/user-defined-objects';
+import { encodeViewerJson } from '@/lib/viewer-url';
 import { useToast } from '@/hooks/use-toast';
 
 interface ViewerUrlDialogProps {
@@ -24,24 +25,17 @@ interface ViewerUrlDialogProps {
 }
 
 export function ViewerUrlDialog({ open, onOpenChange, diagramData }: ViewerUrlDialogProps) {
-  const [viewerUrl, setViewerUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const { toast } = useToast();
 
-  useEffect(() => {
-    if (open && diagramData) {
-      const jsonString = JSON.stringify(prepareDiagramDataForJsonExport(diagramData));
-      
-      // Encode to base64
-      const base64Json = btoa(jsonString);
-      
-      // Get current origin
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      
-      // Create viewer URL
-      const url = `${origin}/viewer/?json=${encodeURIComponent(base64Json)}`;
-      setViewerUrl(url);
-    }
+  const { viewerUrl, jsonSize } = useMemo(() => {
+    if (!open || typeof window === 'undefined') return { viewerUrl: '', jsonSize: 0 };
+    const json = JSON.stringify(prepareDiagramDataForJsonExport(diagramData));
+    const { encoded, jsonSize } = encodeViewerJson(json);
+    return {
+      viewerUrl: `${window.location.origin}/viewer/?json=${encodeURIComponent(encoded)}`,
+      jsonSize,
+    };
   }, [open, diagramData]);
 
   const handleCopy = async () => {
@@ -66,7 +60,6 @@ export function ViewerUrlDialog({ open, onOpenChange, diagramData }: ViewerUrlDi
     window.open(viewerUrl, '_blank');
   };
 
-  const jsonSize = diagramData ? JSON.stringify(prepareDiagramDataForJsonExport(diagramData)).length : 0;
   const base64Size = viewerUrl.length;
   const isLarge = base64Size > 2000; // Warn if URL is getting long
   

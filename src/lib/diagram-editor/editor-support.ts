@@ -1,6 +1,7 @@
 import type { DiagramConnectionData, DiagramData, Slide } from "@/lib/types";
 import { isTimelineNodeType } from "@/lib/utils";
 import { stableDiagramConnectionId } from "@/lib/connection-order-utils";
+import { DEFAULT_CONNECTION_ANIMATION } from "@/lib/connection-animation";
 import { projectVisibleDiagram } from "@/lib/presentation-delta";
 import type { PresentationDeltaMode } from "@/lib/presentation-slide-chain";
 import { resolvePresentationSlideDiagrams } from "@/lib/presentation-slide-chain";
@@ -423,17 +424,13 @@ export function canCompressLayerReplaceToVisibleIds(
 ): string[] | null {
   if (!Array.isArray(operationValue) || !baseLayers?.layers) return null;
 
-  const baseLayerById = new Map(baseLayers.layers.map((layer) => [layer.id, layer]));
+  // Expansion keeps all base layers in their original order.
+  if (operationValue.length !== baseLayers.layers.length) return null;
   const visibleIds: string[] = [];
 
-  for (const item of operationValue) {
-    if (!item || typeof item !== "object") return null;
-    const id = (item as { id?: unknown }).id;
-    if (typeof id !== "string") return null;
-    const baseLayer = baseLayerById.get(id);
-    if (!baseLayer) return null;
-
-    const candidate = item as { visible?: unknown } & Record<string, unknown>;
+  for (const [index, candidate] of operationValue.entries()) {
+    const baseLayer = baseLayers.layers[index];
+    if (!candidate || candidate.id !== baseLayer.id || typeof candidate.visible !== "boolean") return null;
     const baseWithoutVisible = { ...baseLayer, visible: undefined };
     const itemWithoutVisible = { ...candidate, visible: undefined };
 
@@ -442,7 +439,7 @@ export function canCompressLayerReplaceToVisibleIds(
     }
 
     if (candidate.visible === true) {
-      visibleIds.push(id);
+      visibleIds.push(baseLayer.id);
     }
   }
 
@@ -476,75 +473,28 @@ export function reverseDiagramConnectionEndpoints(
   return next;
 }
 
-/**
- * Strip default values from a connection object for compact delta storage.
- * Safe to round-trip: the renderer and clampConnectionAnimation fill in defaults on load.
- */
-export function stripConnectionDefaults(conn: DiagramData["connections"][number]): unknown {
-  const result: Record<string, unknown> = {};
-  if (conn.id !== undefined) result.id = conn.id;
-  result.from = conn.from;
-  result.to = conn.to;
-  if (conn.text !== undefined) result.text = conn.text;
-  if (conn.textFontSize !== undefined && conn.textFontSize !== 12) result.textFontSize = conn.textFontSize;
-  if (conn.textPosition !== undefined) result.textPosition = conn.textPosition;
-  if (conn.color !== undefined) result.color = conn.color;
-  if (conn.lineWidth !== undefined) result.lineWidth = conn.lineWidth;
-  if (conn.lineWidthLock === false) result.lineWidthLock = false;
-  if (conn.lineWidthEnd !== undefined) result.lineWidthEnd = conn.lineWidthEnd;
-  if (conn.colorLock === false) result.colorLock = false;
-  if (conn.colorEnd !== undefined) result.colorEnd = conn.colorEnd;
-  if (conn.shadow !== undefined) result.shadow = conn.shadow;
-  if (conn.style !== undefined && conn.style !== "bezier") result.style = conn.style;
-  if (conn.smoothCorners === true) result.smoothCorners = true;
-  if (conn.curvature !== undefined && conn.curvature !== 0.6) result.curvature = conn.curvature;
-  if (conn.fromPreferredExit !== undefined) result.fromPreferredExit = conn.fromPreferredExit;
-  if (conn.fromEdgePosition !== undefined) result.fromEdgePosition = conn.fromEdgePosition;
-  if (conn.fromArrow !== undefined) result.fromArrow = conn.fromArrow;
-  if (conn.toPreferredEntry !== undefined) result.toPreferredEntry = conn.toPreferredEntry;
-  if (conn.toEdgePosition !== undefined) result.toEdgePosition = conn.toEdgePosition;
-  if (conn.toArrow !== undefined) result.toArrow = conn.toArrow;
-  if (conn.arrow !== undefined) result.arrow = conn.arrow;
-  if (conn.centerEdgeAnchors === true) result.centerEdgeAnchors = true;
-  if (conn.edgeAttachmentConstraint === "top-bottom" || conn.edgeAttachmentConstraint === "left-right") {
-    result.edgeAttachmentConstraint = conn.edgeAttachmentConstraint;
-  }
-  if (conn.waypoints !== undefined) result.waypoints = conn.waypoints;
-  if (conn.orthogonalTrunkOffsetX !== undefined && conn.orthogonalTrunkOffsetX !== 0) {
-    result.orthogonalTrunkOffsetX = conn.orthogonalTrunkOffsetX;
-  }
-  if (conn.orthogonalTrunkOffsetY !== undefined && conn.orthogonalTrunkOffsetY !== 0) {
-    result.orthogonalTrunkOffsetY = conn.orthogonalTrunkOffsetY;
-  }
-  if (conn.metaData !== undefined) result.metaData = conn.metaData;
-
-  if (conn.animation !== undefined) {
-    const anim = conn.animation;
-    const hasNonDefaultFields =
-      (anim.shape !== undefined && anim.shape !== "dot") ||
-      (anim.speed !== undefined && anim.speed !== 20) ||
-      (anim.size !== undefined && anim.size !== 2) ||
-      (anim.autoCount !== undefined && anim.autoCount !== true) ||
-      (anim.shapeCount !== undefined && anim.shapeCount !== 5) ||
-      (anim.spacing !== undefined && anim.spacing !== 2) ||
-      anim.color !== undefined;
-    const enabledIsDefault = anim.enabled === false || anim.enabled === undefined;
-
-    if (!enabledIsDefault || hasNonDefaultFields) {
-      const animStripped: Record<string, unknown> = {};
-      if (anim.enabled === true) animStripped.enabled = true;
-      else if (anim.enabled === false && hasNonDefaultFields) animStripped.enabled = false;
-      if (anim.shape !== undefined && anim.shape !== "dot") animStripped.shape = anim.shape;
-      if (anim.speed !== undefined && anim.speed !== 20) animStripped.speed = anim.speed;
-      if (anim.size !== undefined && anim.size !== 2) animStripped.size = anim.size;
-      if (anim.autoCount !== undefined && anim.autoCount !== true) animStripped.autoCount = anim.autoCount;
-      if (anim.shapeCount !== undefined && anim.shapeCount !== 5) animStripped.shapeCount = anim.shapeCount;
-      if (anim.spacing !== undefined && anim.spacing !== 2) animStripped.spacing = anim.spacing;
-      if (anim.color !== undefined) animStripped.color = anim.color;
-      result.animation = animStripped;
+/** Keep new connection fields by default. Only omit values the renderer restores. */
+export function stripConnectionDefaults(conn: DiagramConnectionData): DiagramConnectionData {
+  const result = { ...conn };
+  if (result.textFontSize === 12) delete result.textFontSize;
+  if (result.lineWidthLock === true) delete result.lineWidthLock;
+  if (result.colorLock === true) delete result.colorLock;
+  if (result.style === "bezier") delete result.style;
+  if (result.smoothCorners === false) delete result.smoothCorners;
+  if (result.curvature === 0.6) delete result.curvature;
+  if (result.centerEdgeAnchors === false) delete result.centerEdgeAnchors;
+  if (result.edgeAttachmentConstraint === "auto") delete result.edgeAttachmentConstraint;
+  if (result.orthogonalTrunkOffsetX === 0) delete result.orthogonalTrunkOffsetX;
+  if (result.orthogonalTrunkOffsetY === 0) delete result.orthogonalTrunkOffsetY;
+  // Legacy animations infer enabled from settings, so only compact explicit ones.
+  if (conn.animation?.enabled !== undefined) {
+    const animation = { ...conn.animation };
+    for (const key of Object.keys(DEFAULT_CONNECTION_ANIMATION) as (keyof typeof animation)[]) {
+      if (key !== "enabled" && animation[key] === DEFAULT_CONNECTION_ANIMATION[key]) delete animation[key];
     }
+    if (!animation.enabled && Object.keys(animation).length === 1) delete result.animation;
+    else result.animation = animation;
   }
-
   return result;
 }
 
