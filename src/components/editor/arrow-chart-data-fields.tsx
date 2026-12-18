@@ -2,7 +2,7 @@
 
 import React from "react";
 import Image from "next/image";
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,7 +46,8 @@ import {
   ARROW_START_ANGLE_DEG_MAX,
   ARROW_START_ANGLE_DEG_MIN,
 } from "@/lib/arrow-chart-layout";
-import { timelineIcons } from "@/components/diagram/shapes/timeline-markers";
+import { resolveTimelineIcon, timelineIconLabel } from "@/lib/timeline-icons";
+import { TimelineIconPicker } from "./timeline-icon-picker";
 import { ARROW_LINE_VARIANTS } from "@/lib/types";
 import { ARROW_LINES, arrowLinePaint, arrowLineSpec } from "@/lib/arrow-line";
 import { deleteArrowItemAt, insertArrowItemAt, moveArrowItem } from "@/lib/arrow-chart-ops";
@@ -389,6 +390,8 @@ function RingControls({ chart, isReadOnly, onPatch }: ArrowChartDataFieldsProps)
 
 export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartDataFieldsProps) {
   const items = normalizeArrowItems(chart.items);
+  const [openIconId, setOpenIconId] = React.useState<string | null>(null);
+  const showIcons = chart.lineVariant && ARROW_LINES[chart.lineVariant].icons;
   return (
     <div className="space-y-4">
       {chart.lineVariant ? (
@@ -437,58 +440,74 @@ export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartD
           </div>
         </div>
         <div className="space-y-2">
-          {items.map((item, i) => (
-            <div key={item.id || i} className="rounded-md border border-border bg-background p-2 space-y-1.5">
-              {chart.lineVariant && (
+          {items.map((item, i) => {
+            const Icon = resolveTimelineIcon(item.icon);
+            const pickingIcon = showIcons && openIconId === item.id;
+            return (
+              <div key={item.id || i} className="rounded-md border border-border bg-background p-2 space-y-1.5">
+                {chart.lineVariant && (
+                  <div className="flex items-center gap-2">
+                    <Input type="color" className="h-7 w-10 cursor-pointer p-0.5" disabled={isReadOnly}
+                      aria-label={`Segment ${i + 1} colour`} value={arrowLinePaint(chart, i).fill.slice(0, 7)}
+                      onChange={(e) => onPatch(patchItem(chart, i, { fill: e.target.value }))} />
+                    {showIcons && (
+                      <Button type="button" variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs"
+                        aria-label={`Segment ${i + 1} icon`} disabled={isReadOnly} aria-expanded={pickingIcon}
+                        onClick={() => setOpenIconId(pickingIcon ? null : item.id)}>
+                        {Icon && <Icon aria-hidden />}
+                        {Icon ? timelineIconLabel(item.icon ?? "Flag") : "None"}
+                        <ChevronDown aria-hidden />
+                      </Button>
+                    )}
+                    <div role="group" aria-label={`Move segment ${i + 1}`} className="ml-auto flex items-center">
+                      <span className="mr-1 text-xs text-muted-foreground">Move</span>
+                      <Button size="icon" type="button" variant="ghost" className="h-7 w-7"
+                        aria-label="Move segment up" title="Move segment up" disabled={isReadOnly || i === 0}
+                        onClick={() => onPatch(moveArrowItem(chart, i, i - 1))}><ArrowUp /></Button>
+                      <Button size="icon" type="button" variant="ghost" className="h-7 w-7"
+                        aria-label="Move segment down" title="Move segment down" disabled={isReadOnly || i === items.length - 1}
+                        onClick={() => onPatch(moveArrowItem(chart, i, i + 1))}><ArrowDown /></Button>
+                    </div>
+                  </div>
+                )}
+                {pickingIcon && !isReadOnly && (
+                  <TimelineIconPicker value={item.icon} label={`Segment ${i + 1} icons`}
+                    onChange={(icon) => {
+                      onPatch(patchItem(chart, i, { icon }));
+                      setOpenIconId(null);
+                    }} />
+                )}
                 <div className="flex items-center gap-2">
-                  <Input type="color" className="h-7 w-10 cursor-pointer p-0.5" disabled={isReadOnly}
-                    aria-label={`Segment ${i + 1} colour`} value={arrowLinePaint(chart, i).fill.slice(0, 7)}
-                    onChange={(e) => onPatch(patchItem(chart, i, { fill: e.target.value }))} />
-                  {ARROW_LINES[chart.lineVariant].icons && (
-                    <select className="h-7 rounded border bg-background text-xs" disabled={isReadOnly}
-                      aria-label={`Segment ${i + 1} icon`} value={item.icon ?? "Flag"}
-                      onChange={(e) => onPatch(patchItem(chart, i, { icon: e.target.value }))}>
-                      {Object.keys(timelineIcons).map((name) => <option key={name}>{name}</option>)}
-                    </select>
-                  )}
-                  <Button size="icon" type="button" variant="ghost" className="ml-auto h-7 w-7"
-                    aria-label="Move segment left" disabled={isReadOnly || i === 0}
-                    onClick={() => onPatch(moveArrowItem(chart, i, i - 1))}><ArrowLeft /></Button>
-                  <Button size="icon" type="button" variant="ghost" className="h-7 w-7"
-                    aria-label="Move segment right" disabled={isReadOnly || i === items.length - 1}
-                    onClick={() => onPatch(moveArrowItem(chart, i, i + 1))}><ArrowRight /></Button>
+                  <span className="w-4 shrink-0 text-[10px] text-muted-foreground">{i + 1}</span>
+                  <Input
+                    value={item.title}
+                    disabled={isReadOnly}
+                    placeholder="Title"
+                    className="h-7 text-xs"
+                    onChange={(e) => onPatch(patchItem(chart, i, { title: e.target.value, richTitle: undefined }))}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 shrink-0 p-0 text-muted-foreground"
+                    disabled={isReadOnly || items.length <= ARROW_MIN_ITEMS}
+                    onClick={() => onPatch(deleteArrowItemAt(chart, i))}
+                    aria-label="Delete segment"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
                 </div>
-              )}
-              <div className="flex items-center gap-2">
-                <span className="w-4 shrink-0 text-[10px] text-muted-foreground">{i + 1}</span>
                 <Input
-                  value={item.title}
+                  value={item.subtitle ?? ""}
                   disabled={isReadOnly}
-                  placeholder="Title"
+                  placeholder="Subtitle (optional)"
                   className="h-7 text-xs"
-                  onChange={(e) => onPatch(patchItem(chart, i, { title: e.target.value, richTitle: undefined }))}
+                  onChange={(e) => onPatch(patchItem(chart, i, { subtitle: e.target.value, richSubtitle: undefined }))}
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 w-7 shrink-0 p-0 text-muted-foreground"
-                  disabled={isReadOnly || items.length <= ARROW_MIN_ITEMS}
-                  onClick={() => onPatch(deleteArrowItemAt(chart, i))}
-                  aria-label="Delete segment"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
               </div>
-              <Input
-                value={item.subtitle ?? ""}
-                disabled={isReadOnly}
-                placeholder="Subtitle (optional)"
-                className="h-7 text-xs"
-                onChange={(e) => onPatch(patchItem(chart, i, { subtitle: e.target.value, richSubtitle: undefined }))}
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

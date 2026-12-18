@@ -610,7 +610,7 @@ function ResourceBrowserInner({
   );
 
   const getResourceIcon = (resource: ResourceItem, provider: string, category: string) => {
-    // For generic object shapes, use ResourceIcon with theme-aware grey (works in light and dark mode)
+    // Use the same chart types as the draggable palette.
     if (provider === 'generic' && category === 'object' && resource.name) {
       const slug = resource.name.replace(/\s+/g, '-').toLowerCase();
       const chartType =
@@ -634,7 +634,7 @@ function ResourceBrowserInner({
       const type = chartType ?? `generic.object.${slug}`;
       return (
         <span className="text-muted-foreground inline-flex items-center justify-center">
-          <ResourceIcon type={type} className="w-6 h-6" stroke="currentColor" fill="currentColor" />
+          <ResourceIcon type={type} width={24} height={24} />
         </span>
       );
     }
@@ -766,12 +766,6 @@ function ResourceBrowserInner({
             provider={providerKey}
             category={categoryKey}
             icon={getResourceIcon(r, providerKey, categoryKey)}
-            invertInDarkMode={
-              providerKey === 'generic' &&
-              (categoryKey === 'object' ||
-                (categoryKey === 'text' &&
-                  r.name.replace(/\s+/g, '-').toLowerCase() === 'text-box-heading'))
-            }
             onClick={() => handleResourceClick(r, providerKey, categoryKey)}
             onDoubleClick={() => handleResourceActivate(r, providerKey, categoryKey)}
             viewMode={viewMode}

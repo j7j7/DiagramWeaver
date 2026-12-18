@@ -270,10 +270,10 @@
     --grid-size: 20px;
   }
 
-  /* Off-screen palette sections skip layout/paint until scrolled near. */
-  .dw-resource-tree-section {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 120px;
+  /* Virtual grids reserve their actual height. A content-visibility estimate
+     on an ancestor would change the scroll extent as sections enter view. */
+  .dw-resource-browser-scroll {
+    overflow-anchor: none;
   }
 
   /* Sidebar → canvas pointer drag ghost (clone of the palette tile). */
@@ -327,11 +327,6 @@
     /* Make text more readable on mobile */
     .text-xs {
       font-size: 0.75rem;
-    }
-    
-    /* Better spacing for touch interfaces */
-    .touch-spacing > * {
-      margin: 4px;
     }
     
     /* Prevent horizontal scroll on mobile */

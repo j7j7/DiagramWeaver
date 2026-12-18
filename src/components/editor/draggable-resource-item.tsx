@@ -2,9 +2,8 @@
 import React, { useMemo, useState } from 'react';
 import { Card, CardContent } from '../ui/card';
 import { Tooltip, TooltipTrigger, TooltipContent } from '../ui/tooltip';
-import { arrowLinePaletteVariant } from "@/lib/arrow-line";
-import { timelinePaletteVariant } from '@/lib/timeline-presets';
 import { buildResourceIconPath } from '@/lib/resource-mapping';
+import { hasObjectPaletteIcon, ObjectPaletteIcon } from '@/components/diagram/object-palette-icon';
 import { ResourceIcon } from '@/components/diagram/resource-icon';
 import { usePalettePointerDrag } from '@/hooks/use-palette-pointer-drag';
 
@@ -19,14 +18,13 @@ interface DraggableResourceItemProps {
   provider: string;
   category: string;
   icon: React.ReactNode;
-  invertInDarkMode?: boolean;
   onClick?: (args: { resource: DraggableResourceItemProps['resource']; provider: string; category: string }) => void;
   onDoubleClick?: (args: { resource: DraggableResourceItemProps['resource']; provider: string; category: string }) => void;
   isSelected?: boolean;
   viewMode?: 'normal' | 'compact';
 }
 
-function DraggableResourceItemInner({ resource, provider, category, icon, onClick, onDoubleClick, isSelected, viewMode = 'normal', invertInDarkMode = false }: DraggableResourceItemProps) {
+function DraggableResourceItemInner({ resource, provider, category, icon, onClick, onDoubleClick, isSelected, viewMode = 'normal' }: DraggableResourceItemProps) {
   const [imageError, setImageError] = useState(false);
 
   const iconPath = useMemo(() => {
@@ -108,25 +106,9 @@ function DraggableResourceItemInner({ resource, provider, category, icon, onClic
   const isCompact = viewMode === 'compact';
   const derivedPaletteSlug = resource.name.replace(/\s+/g, '-').toLowerCase();
   const isTextBoxHeadingResource = derivedPaletteSlug === 'text-box-heading';
-  const isPieChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'pie-chart';
-  const isBarChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'bar-chart';
-  const isLineChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'line-chart';
-  const isRingChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'ring-chart';
-  const isGridChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'grid-chart';
-  const isGanttChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'gantt-chart';
-  const isLoopChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'loop-chart';
-  const isArrowChartPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'arrow-chart';
-  const isCloudPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'cloud';
-  const isProgressBarPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'progress-bar';
-  const isTimelineBarPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'timeline-bar';
-  const isSegmentedRectanglePalette =
-    provider === 'generic' && category === 'object' && derivedPaletteSlug === 'segmented-rectangle';
-  const isPyramidPalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'pyramid';
-  const isTimelinePalette = provider === 'generic' && category === 'object' && derivedPaletteSlug === 'timeline';
-  const isMindmapPalette =
-    provider === 'generic' && category === 'object' && derivedPaletteSlug === 'mind-map-node';
+  const isObject = provider === 'generic' && category === 'object';
 
-  const innerIconClass = `pointer-events-none select-none flex items-center justify-center text-muted-foreground ${invertInDarkMode && !isTextBoxHeadingResource && !timelinePaletteVariant(item.type) && !arrowLinePaletteVariant(item.type) ? 'dark:[&_img]:invert' : ''}`;
+  const innerIconClass = "pointer-events-none select-none flex items-center justify-center text-muted-foreground";
   const paletteImgProps = {
     draggable: false as const,
     onDragStart: (e: React.DragEvent) => {
@@ -141,53 +123,15 @@ function DraggableResourceItemInner({ resource, provider, category, icon, onClic
         ? 'max-h-[92%] max-w-[92%] h-auto w-auto object-contain'
         : 'w-6 h-6 object-contain';
 
-    if (isTextBoxHeadingResource) {
-      return <ResourceIcon type="generic.object.text-box-heading" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
+    const className = size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0';
+    if (isObject && hasObjectPaletteIcon(derivedPaletteSlug)) {
+      return <ObjectPaletteIcon slug={derivedPaletteSlug} width={dim} height={dim} className={className} />;
     }
-    if (isPieChartPalette) {
-      return <ResourceIcon type="generic.chart.pie" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isBarChartPalette) {
-      return <ResourceIcon type="generic.chart.bar" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isLineChartPalette) {
-      return <ResourceIcon type="generic.chart.line" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isRingChartPalette) {
-      return <ResourceIcon type="generic.chart.ring" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isGridChartPalette) {
-      return <ResourceIcon type="generic.chart.grid" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isGanttChartPalette) {
-      return <ResourceIcon type="generic.chart.gantt" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isLoopChartPalette) {
-      return <ResourceIcon type="generic.chart.loop" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isArrowChartPalette) {
-      return <ResourceIcon type="generic.chart.arrow" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isCloudPalette) {
-      return <ResourceIcon type="generic.object.cloud" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isProgressBarPalette) {
-      return <ResourceIcon type="generic.object.progress-bar" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isTimelineBarPalette) {
-      return <ResourceIcon type="generic.object.timeline-bar" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isSegmentedRectanglePalette) {
-      return <ResourceIcon type="generic.object.segmented-rectangle" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isPyramidPalette) {
-      return <ResourceIcon type="generic.object.pyramid" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isTimelinePalette) {
-      return <ResourceIcon type="generic.object.timeline" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
-    }
-    if (isMindmapPalette) {
-      return <ResourceIcon type="generic.object.mind-map-node" width={dim} height={dim} className={size === 'compact' ? 'max-h-[90%] max-w-[90%] shrink-0 object-contain' : 'shrink-0'} />;
+    if (isTextBoxHeadingResource || (isObject && (
+      item.type.startsWith('generic.chart.') ||
+      ['progress-bar', 'timeline-bar', 'segmented-rectangle', 'pyramid', 'timeline', 'mind-map-node'].includes(derivedPaletteSlug)
+    ))) {
+      return <ResourceIcon type={item.type} width={dim} height={dim} className={className} />;
     }
     if (!imageError && iconPath) {
       return (
@@ -257,7 +201,6 @@ function areDraggableResourceItemPropsEqual(prev: DraggableResourceItemProps, ne
     prev.category === next.category &&
     prev.isSelected === next.isSelected &&
     prev.viewMode === next.viewMode &&
-    prev.invertInDarkMode === next.invertInDarkMode &&
     prev.onClick === next.onClick &&
     prev.onDoubleClick === next.onDoubleClick
   );

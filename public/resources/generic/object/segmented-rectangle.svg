@@ -3,7 +3,7 @@
   <title id="title">Segmented rectangle variations</title>
   <desc id="desc">Examples: spaced segments with outlines, joined with outlines, joined without outline, single container, container with inset dividers.</desc>
   <rect width="100%" height="100%" fill="#fafaf9"/>
-  <text x="320" y="28" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="15" fill="#44403c">Segmented rectangle  layout modes</text>
+  <text x="320" y="28" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="15" fill="#44403c">Segmented rectangle – layout modes</text>
   <!-- Row 1: spaced + per-segment stroke -->
   <g transform="translate(24,48)">
     <text x="0" y="-8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11" fill="#78716c">Gaps + per-segment outline</text>

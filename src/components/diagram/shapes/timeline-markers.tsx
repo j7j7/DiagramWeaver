@@ -1,19 +1,12 @@
 "use client";
 
 import React from "react";
-import {
-  Briefcase, ChartColumn, ChartPie, Check, Clapperboard, ClipboardCheck, ClipboardList,
-  Clock, Flag, MapPin, Rocket, Route, Search, ShieldCheck, Target, Users, Wallet,
-} from "lucide-react";
+import { Check, Flag } from "lucide-react";
+import { resolveTimelineIcon } from "@/lib/timeline-icons";
 import type { DiagramNodeData, TimelineEntryData } from "@/lib/types";
 import type { TimelineEntryLayoutAbs } from "@/lib/timeline-layout";
 import { processInk, processLabelColor } from "@/lib/process-chart-colors";
 import { applyTimelineSequentialHuesToMergedVisual } from "@/lib/timeline-hues";
-
-export const timelineIcons = {
-  Route, MapPin, ClipboardCheck, Clock, Search, Briefcase, ClipboardList, Users,
-  Clapperboard, Wallet, ShieldCheck, ChartPie, ChartColumn, Rocket, Target, Flag, Check,
-};
 
 export function timelineMarkerColor(node: DiagramNodeData, entry: TimelineEntryData, rank: number) {
   const borderColor = entry.borderColor ?? node.borderColor ?? "#397ed7";
@@ -35,8 +28,7 @@ export function TimelineMarker({ node, layout, entry, color, radius, connectorWi
   const length = Math.hypot(dx, dy) || 1;
   const milestone = node.timelineVariant === "milestone";
   const roadmap = node.timelineVariant === "roadmap";
-  const Icon = entry.icon && Object.hasOwn(timelineIcons, entry.icon)
-    ? timelineIcons[entry.icon as keyof typeof timelineIcons] : Flag;
+  const Icon = resolveTimelineIcon(entry.icon);
   const themed = node.timelineCardFillMode === "theme-hues";
   const ink = themed ? processInk(color, "#ffffff") : "white";
   const size = radius * (roadmap ? 0.94 : 0.8);
@@ -60,7 +52,7 @@ export function TimelineMarker({ node, layout, entry, color, radius, connectorWi
           <text textAnchor="middle" dominantBaseline="central" fontSize={radius * 0.48} fontWeight={700} fill={ink}>
             {Math.round(entry.progress ?? 0)}%
           </text>
-        ) : (
+        ) : Icon && (
           <Icon x={-size / 2} y={-size / 2} size={size} strokeWidth={1.5}
             color={roadmap ? (themed ? processLabelColor(color) : "#344155") : ink} />
         )}

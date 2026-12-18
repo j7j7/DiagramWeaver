@@ -15,7 +15,7 @@ import {
 import { useGlobalProperties, useGlobalVariableContext } from "../global-properties-context";
 import { TextboxRichEditor } from "../textbox-rich-editor";
 import { TextboxRichDisplay } from "../textbox-rich-display";
-import { timelineIcons } from "./timeline-markers";
+import { resolveTimelineIcon } from "@/lib/timeline-icons";
 
 type Field = "title" | "subtitle";
 interface LineProps {
@@ -107,8 +107,7 @@ export function ArrowLineContent({ node, chart, width, height: h, stagger, onTex
         const heading = processLabelColor(accent, themed ? preferred : undefined);
         const detail = lerpColors(heading, "#475569", 0.65);
         const surface = lerpColors(accent, "#ffffff", 0.94);
-        const Icon = item.icon && Object.hasOwn(timelineIcons, item.icon)
-          ? timelineIcons[item.icon as keyof typeof timelineIcons] : timelineIcons.Flag;
+        const Icon = resolveTimelineIcon(item.icon);
         const detailed = Boolean(item.subtitle || item.richSubtitle?.length);
         const number = String(i + 1).padStart(2, "0");
         const r = Math.min(w * 0.36, h * (pins ? 0.19 : 0.205));
@@ -152,7 +151,7 @@ export function ArrowLineContent({ node, chart, width, height: h, stagger, onTex
                     <path d={`M${-w * 0.48} ${badgeY} H${w * 0.48} V${h * 0.83} Q${w * 0.48} ${h * 0.86} ${w * 0.41} ${h * 0.88}
                       L${w * 0.07} ${h * 0.99} Q0 ${h * 1.01} ${-w * 0.07} ${h * 0.99}
                       L${-w * 0.41} ${h * 0.88} Q${-w * 0.48} ${h * 0.86} ${-w * 0.48} ${h * 0.83}Z`} />
-                    <Icon x={-r * 0.47} y={h * 0.735} size={r * 0.94} opacity={0.24} color={ink} strokeWidth={1.2} />
+                    {Icon && <Icon x={-r * 0.47} y={h * 0.735} size={r * 0.94} opacity={0.24} color={ink} strokeWidth={1.2} />}
                   </g>
                 ) : (
                   <>
@@ -165,7 +164,7 @@ export function ArrowLineContent({ node, chart, width, height: h, stagger, onTex
                 )}
                 <circle cy={badgeY} r={r} fill={fill} style={{ filter: "drop-shadow(0 4px 4px #1e293b35)" }} />
                 <circle cy={badgeY} r={r * 0.72} fill="white" style={{ filter: "drop-shadow(0 3px 4px #1e293b44)" }} />
-                <Icon x={-iconWidth / 2} y={badgeY - iconWidth / 2} size={iconWidth} color={themed ? heading : "#394659"} strokeWidth={1.5} />
+                {Icon && <Icon x={-iconWidth / 2} y={badgeY - iconWidth / 2} size={iconWidth} color={themed ? heading : "#394659"} strokeWidth={1.5} />}
                 {label("title", h * (pins ? 0.748 : 0.49), pins ? 16 : 22, w * 0.9, h * 0.13, pins ? (themed ? heading : "#233045") : ink)}
                 {label("subtitle", h * (pins ? 0.9 : 0.633), 13, w * 0.85, h * 0.196, pins ? (themed ? detail : "#526074") : ink)}
               </>
@@ -209,7 +208,7 @@ interface ProcessStepProps {
   tip: number;
   index: number;
   number: string;
-  Icon: typeof timelineIcons.Flag;
+  Icon: ReturnType<typeof resolveTimelineIcon>;
   fill: string;
   accent: string;
   ink: string;
@@ -229,14 +228,15 @@ function ProcessStep({ variant, w, h, tip, index, number, Icon, fill, accent, in
     const arc = r * 1.025;
     // Express captions in disc units so wide and narrow collections use the same proportions.
     const scale = r / Math.min(w / 160, h / 105);
+    const textY = Icon ? y : y - r * 0.18;
     return (
       <>
         <path d={`M${-arc * 0.94} ${y + arc * 0.34} A${arc} ${arc} 0 1 1 ${arc * 0.94} ${y + arc * 0.34}`}
           fill="none" stroke={fill} strokeWidth={r * 0.079} strokeLinecap="round" />
         <circle cy={y} r={r * 0.93} fill={surface} stroke="white" strokeWidth={r * 0.036} style={{ filter: shadow }} />
-        <Icon x={-r * 0.184} y={y - r * 0.64} size={r * 0.368} strokeWidth={2} color={accent} />
-        {label("title", y + r * (detailed ? -0.075 : 0.13), scale * 0.164, r * 1.56, r * 0.3, heading)}
-        {label("subtitle", y + r * 0.28, scale * 0.121, r * 1.39, r * 0.46, detail)}
+        {Icon && <Icon x={-r * 0.184} y={y - r * 0.64} size={r * 0.368} strokeWidth={2} color={accent} />}
+        {label("title", textY + r * (detailed ? -0.075 : 0.13), scale * 0.164, r * 1.56, r * 0.3, heading)}
+        {label("subtitle", textY + r * 0.28, scale * 0.121, r * 1.39, r * 0.46, detail)}
         <circle cy={y + r} r={r * 0.248} fill={fill} style={{ filter: shadow }} />
         <text y={y + r} textAnchor="middle" dominantBaseline="central" fontSize={r * 0.188} fontWeight={650} fill={ink}>
           {number}
@@ -265,7 +265,7 @@ function ProcessStep({ variant, w, h, tip, index, number, Icon, fill, accent, in
           L${left + tip + w * 0.04} ${middle - strip} H${point - w * 0.21}
           l${-w * 0.035} ${strip} l${w * 0.035} ${strip} H${left + tip + w * 0.04}
           L${left + tip * 0.4 + w * 0.045} ${h * 0.8} h${-w * 0.045} L${left + tip} ${middle}Z`} />
-        <Icon x={-iconSize / 2} y={h * 0.24 - iconSize / 2} size={iconSize} strokeWidth={1.4} color={accent} />
+        {Icon && <Icon x={-iconSize / 2} y={h * 0.24 - iconSize / 2} size={iconSize} strokeWidth={1.4} color={accent} />}
         <g transform={`translate(${-w * 0.025} 0)`}>
           {label("title", middle, 13.5, w * 0.55, strip * 1.9, ink)}
         </g>
@@ -282,7 +282,7 @@ function ProcessStep({ variant, w, h, tip, index, number, Icon, fill, accent, in
   return (
     <>
       <path d={chevron(top, body)} fill={fill} style={{ filter: "drop-shadow(-4px 3px 4px #18263f35)" }} />
-      <Icon x={-iconSize / 2} y={h * (raised ? 0.91 : 0.09) - iconSize / 2} size={iconSize} color={accent} strokeWidth={1.55} />
+      {Icon && <Icon x={-iconSize / 2} y={h * (raised ? 0.91 : 0.09) - iconSize / 2} size={iconSize} color={accent} strokeWidth={1.55} />}
       <circle cx={w * 0.51} cy={mid} r={w * 0.045} fill="#00000026" />
       <circle cx={w * 0.51} cy={mid} r={w * 0.023} fill="white" />
       <text y={mid} fontSize={Math.min(w * 0.275, h * 0.164)} textAnchor="middle" dominantBaseline="central"

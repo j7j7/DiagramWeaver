@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { arrowLineSpec } from "@/lib/arrow-line";
+import { resolveTimelineIcon, timelineIcons } from "@/lib/timeline-icons";
 import { shiftHueOfColor } from "@/lib/color-shift";
 import { themeManager } from "@/lib/theme-manager";
 import { buildSyntheticTimelineEntryCardNode } from "@/lib/timeline-styling";
@@ -100,4 +102,20 @@ test("themed roadmap callouts keep the selected hue step when changing path", ()
     expect(card.backgroundStyle).toBe("none");
     expect(card.label).toBe(node.timelineEntries![i].label);
   }
+});
+
+test("explicitly hidden icons survive JSON reloads while older markers keep their default flag", () => {
+  const chart = arrowLineSpec("history");
+  chart.items[0].icon = "none";
+  const roadmap = { id: "road", type: TIMELINE_NODE_TYPE, ...timelinePresetProps("roadmap", "road", center) };
+  roadmap.timelineEntries![0].icon = "none";
+  delete roadmap.timelineEntries![1].icon;
+  const nodes = [roadmap, { id: "arrow", type: "generic.chart.arrow", chart }];
+  const [road, arrow] = parseDiagramJson(JSON.parse(JSON.stringify({ nodes }))).nodes;
+  const moved = applyRoadmapPath(road, "semicircle");
+  expect(resolveTimelineIcon(moved.timelineEntries![0].icon)).toBeNull();
+  expect(resolveTimelineIcon(moved.timelineEntries![1].icon)).toBe(timelineIcons.Flag);
+  if (arrow.chart?.kind !== "arrow") throw new Error("Expected an arrow chart");
+  expect(resolveTimelineIcon(arrow.chart.items[0].icon)).toBeNull();
+  expect(resolveTimelineIcon(arrow.chart.items[1].icon)).toBe(timelineIcons.Target);
 });

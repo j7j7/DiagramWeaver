@@ -19,7 +19,7 @@ function isTextBoxHeadingRuntimeType(type: string | undefined): boolean {
   return t === "generic.object.text-box-heading" || t.endsWith(".text-box-heading");
 }
 
-/** Catalog `progress-bar.png` is a flat placeholder; palette uses `PaletteProgressBarGlyph` (filled + empty segments). */
+/** Use the scalable progress bar glyph in the palette. */
 function isProgressBarPaletteVectorType(type: string | undefined): boolean {
   if (!type || typeof type !== "string") return false;
   const t = type.trim().toLowerCase().replace(/\u2011/g, "-");
@@ -62,9 +62,9 @@ function isMindmapPaletteVectorType(type: string | undefined): boolean {
 function ChartPalettePieGlyph(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
-      <path d="M12 12L12 3A9 9 0 0117.79 18.89Z" fill="currentColor" opacity={1} />
-      <path d="M12 12L17.79 18.89A9 9 0 013.14 13.56Z" fill="currentColor" opacity={0.58} />
-      <path d="M12 12L3.14 13.56A9 9 0 0112 3Z" fill="currentColor" opacity={0.34} />
+      <path d="M12 12L12 3A9 9 0 0117.79 18.89Z" fill="#3b82f6" />
+      <path d="M12 12L17.79 18.89A9 9 0 013.14 13.56Z" fill="#14b8a6" />
+      <path d="M12 12L3.14 13.56A9 9 0 0112 3Z" fill="#f85569" />
     </svg>
   );
 }
@@ -79,9 +79,9 @@ function ChartPaletteBarGlyph(props: React.SVGProps<SVGSVGElement>) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <rect x="5.9" y="10.4" width="3.35" height="10.1" rx="0.55" fill="currentColor" opacity={0.92} />
-      <rect x="10.8" y="7" width="3.35" height="13.5" rx="0.55" fill="currentColor" opacity={0.58} />
-      <rect x="15.75" y="12.6" width="3.35" height="7.9" rx="0.55" fill="currentColor" opacity={0.36} />
+      <rect x="5.9" y="10.4" width="3.35" height="10.1" rx="0.55" fill="#3b82f6" />
+      <rect x="10.8" y="7" width="3.35" height="13.5" rx="0.55" fill="#14b8a6" />
+      <rect x="15.75" y="12.6" width="3.35" height="7.9" rx="0.55" fill="#f5a311" />
     </svg>
   );
 }
@@ -90,12 +90,12 @@ function ChartPaletteGridGlyph(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
       <rect x="3" y="4" width="18" height="16" rx="2.5" stroke="currentColor" strokeWidth={1.35} opacity={0.55} />
-      <rect x="5.5" y="9" width="4" height="4" rx="0.6" fill="currentColor" opacity={0.95} />
-      <rect x="10.5" y="9" width="4" height="4" rx="0.6" fill="currentColor" opacity={0.35} />
-      <rect x="15.5" y="9" width="4" height="4" rx="0.6" fill="currentColor" opacity={0.7} />
-      <rect x="5.5" y="14.5" width="4" height="4" rx="0.6" fill="currentColor" opacity={0.35} />
-      <rect x="10.5" y="14.5" width="4" height="4" rx="0.6" fill="currentColor" opacity={0.95} />
-      <rect x="15.5" y="14.5" width="4" height="4" rx="0.6" fill="currentColor" opacity={0.35} />
+      <rect x="5.5" y="9" width="4" height="4" rx="0.6" fill="#3b82f6" />
+      <rect x="10.5" y="9" width="4" height="4" rx="0.6" fill="#99e5da" />
+      <rect x="15.5" y="9" width="4" height="4" rx="0.6" fill="#f85569" />
+      <rect x="5.5" y="14.5" width="4" height="4" rx="0.6" fill="#93c5fd" />
+      <rect x="10.5" y="14.5" width="4" height="4" rx="0.6" fill="#14b8a6" />
+      <rect x="15.5" y="14.5" width="4" height="4" rx="0.6" fill="#ffc2cc" />
       <path
         d="M5.5 8.5h13M5.5 14h13M5.5 19.5h13M5.5 8.5v11M10.5 8.5v11M15.5 8.5v11"
         stroke="currentColor"
@@ -109,14 +109,14 @@ function ChartPaletteGridGlyph(props: React.SVGProps<SVGSVGElement>) {
 function ChartPaletteLoopGlyph(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
-      <rect x="9.1" y="9.6" width="5.8" height="4.8" rx="1" fill="currentColor" opacity={0.92} />
-      <rect x="10.2" y="2.4" width="3.6" height="2.6" rx="0.55" fill="currentColor" opacity={0.45} />
-      <rect x="17.2" y="6.2" width="3.6" height="2.6" rx="0.55" fill="currentColor" opacity={0.45} />
-      <rect x="17.2" y="15.2" width="3.6" height="2.6" rx="0.55" fill="currentColor" opacity={0.7} />
-      <rect x="10.2" y="19" width="3.6" height="2.6" rx="0.55" fill="currentColor" opacity={0.45} />
-      <rect x="3.2" y="15.2" width="3.6" height="2.6" rx="0.55" fill="currentColor" opacity={0.45} />
-      <rect x="3.2" y="6.2" width="3.6" height="2.6" rx="0.55" fill="currentColor" opacity={0.45} />
       <circle cx="12" cy="12" r="7.6" stroke="currentColor" strokeWidth={1.05} opacity={0.4} fill="none" />
+      <rect x="9.1" y="9.6" width="5.8" height="4.8" rx="1" fill="#2563eb" />
+      <rect x="10.2" y="2.4" width="3.6" height="2.6" rx="0.55" fill="#3b82f6" />
+      <rect x="17.2" y="6.2" width="3.6" height="2.6" rx="0.55" fill="#14b8a6" />
+      <rect x="17.2" y="15.2" width="3.6" height="2.6" rx="0.55" fill="#f5a311" />
+      <rect x="10.2" y="19" width="3.6" height="2.6" rx="0.55" fill="#f85569" />
+      <rect x="3.2" y="15.2" width="3.6" height="2.6" rx="0.55" fill="#22c55e" />
+      <rect x="3.2" y="6.2" width="3.6" height="2.6" rx="0.55" fill="#8963e8" />
     </svg>
   );
 }
@@ -125,33 +125,27 @@ function ChartPaletteArrowGlyph(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
       <path
-        fill="currentColor"
-        opacity={0.9}
+        fill="#8963e8"
         d="M12 3.2 A8.8 8.8 0 0 1 19.62 7.6 L17.2 9.02 A5.4 5.4 0 0 0 12 6.6 L12.9 4.05 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.7}
+        fill="#f85569"
         d="M19.85 8.05 A8.8 8.8 0 0 1 19.85 15.95 L17.35 14.5 A5.4 5.4 0 0 0 17.35 9.5 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.52}
+        fill="#f5a311"
         d="M19.62 16.4 A8.8 8.8 0 0 1 12 20.8 L12.9 19.95 A5.4 5.4 0 0 0 17.2 14.98 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.38}
+        fill="#22c55e"
         d="M11.1 20.8 A8.8 8.8 0 0 1 4.38 16.4 L6.8 14.98 A5.4 5.4 0 0 0 11.1 19.4 L10.2 20.8 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.28}
+        fill="#0ea5e9"
         d="M4.15 15.95 A8.8 8.8 0 0 1 4.15 8.05 L6.65 9.5 A5.4 5.4 0 0 0 6.65 14.5 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.18}
+        fill="#14b8a6"
         d="M4.38 7.6 A8.8 8.8 0 0 1 11.1 3.2 L10.2 4.05 A5.4 5.4 0 0 0 6.8 9.02 Z"
       />
     </svg>
@@ -163,9 +157,9 @@ function ChartPaletteGanttGlyph(props: React.SVGProps<SVGSVGElement>) {
     <svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
       <rect x="3" y="4" width="18" height="16" rx="2.5" stroke="currentColor" strokeWidth={1.35} opacity={0.55} />
       <path d="M8 5.5v13.2M8 8h11M8 12.2h11M8 16.4h11" stroke="currentColor" strokeWidth={0.7} opacity={0.35} />
-      <rect x="9.2" y="9.1" width="6.4" height="2.2" rx="1.1" fill="currentColor" opacity={0.85} />
-      <rect x="11.2" y="13.2" width="7.2" height="2.2" rx="1.1" fill="currentColor" opacity={0.5} />
-      <rect x="13.4" y="17.2" width="5.4" height="2.2" rx="1.1" fill="currentColor" opacity={0.72} />
+      <rect x="9.2" y="9.1" width="6.4" height="2.2" rx="1.1" fill="#3b82f6" />
+      <rect x="11.2" y="13.2" width="7.2" height="2.2" rx="1.1" fill="#14b8a6" />
+      <rect x="13.4" y="17.2" width="5.4" height="2.2" rx="1.1" fill="#f5a311" />
     </svg>
   );
 }
@@ -183,18 +177,18 @@ function ChartPaletteLineGlyph(props: React.SVGProps<SVGSVGElement>) {
       />
       <path
         d="M5.2 16.2 L8.4 9.8 L11.6 13.1 L14.8 6.4 L18 11.2 L20.8 7.6"
-        stroke="currentColor"
+        stroke="#3b82f6"
         strokeWidth={1.65}
         strokeLinecap="round"
         strokeLinejoin="round"
         fill="none"
       />
-      <circle cx="5.2" cy="16.2" r="1.35" fill="currentColor" opacity={0.95} />
-      <circle cx="8.4" cy="9.8" r="1.35" fill="currentColor" opacity={0.85} />
-      <circle cx="11.6" cy="13.1" r="1.35" fill="currentColor" opacity={0.75} />
-      <circle cx="14.8" cy="6.4" r="1.35" fill="currentColor" opacity={0.65} />
-      <circle cx="18" cy="11.2" r="1.35" fill="currentColor" opacity={0.55} />
-      <circle cx="20.8" cy="7.6" r="1.35" fill="currentColor" opacity={0.45} />
+      <circle cx="5.2" cy="16.2" r="1.35" fill="#2563eb" />
+      <circle cx="8.4" cy="9.8" r="1.35" fill="#2563eb" />
+      <circle cx="11.6" cy="13.1" r="1.35" fill="#2563eb" />
+      <circle cx="14.8" cy="6.4" r="1.35" fill="#2563eb" />
+      <circle cx="18" cy="11.2" r="1.35" fill="#2563eb" />
+      <circle cx="20.8" cy="7.6" r="1.35" fill="#2563eb" />
     </svg>
   );
 }
@@ -204,23 +198,19 @@ function ChartPaletteRingGlyph(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
       <path
-        fill="currentColor"
-        opacity={1}
+        fill="#3b82f6"
         d="M 12.1615 4.1267 A 7.875 7.875 0 0 1 19.8733 11.8385 L 16.9677 11.8981 A 4.96875 4.96875 0 0 0 12.1019 7.0323 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.62}
+        fill="#22c55e"
         d="M 19.8733 12.1615 A 7.875 7.875 0 0 1 12.1615 19.8733 L 12.1019 16.9677 A 4.96875 4.96875 0 0 0 16.9677 12.1019 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.42}
+        fill="#f5a311"
         d="M 11.8385 19.8733 A 7.875 7.875 0 0 1 4.1267 12.1615 L 7.0323 12.1019 A 4.96875 4.96875 0 0 0 11.8981 16.9677 Z"
       />
       <path
-        fill="currentColor"
-        opacity={0.28}
+        fill="#f85569"
         d="M 4.1267 11.8385 A 7.875 7.875 0 0 1 11.8385 4.1267 L 11.8981 7.0323 A 4.96875 4.96875 0 0 0 7.0323 11.8981 Z"
       />
     </svg>
@@ -246,9 +236,9 @@ function PaletteProgressBarGlyph(props: React.SVGProps<SVGSVGElement>) {
       </defs>
       <g clipPath={clipUrl}>
         {/* Empty / track segment (full bar, light) */}
-        <rect x="2.5" y="8" width="19" height="8" fill="currentColor" opacity={0.14} />
+        <rect x="2.5" y="8" width="19" height="8" fill="#14b8a6" opacity={0.14} />
         {/* Filled segment (~52% — reads clearly at 24×24) */}
-        <rect x="2.5" y="8" width="9.9" height="8" fill="currentColor" opacity={1} />
+        <rect x="2.5" y="8" width="9.9" height="8" fill="#14b8a6" />
       </g>
       <rect
         x="2.5"
@@ -258,7 +248,7 @@ function PaletteProgressBarGlyph(props: React.SVGProps<SVGSVGElement>) {
         rx="3"
         ry="3"
         fill="none"
-        stroke="currentColor"
+        stroke="#0d9488"
         strokeWidth={outlineW}
         opacity={0.85}
       />
@@ -278,23 +268,23 @@ function PaletteTimelineBarGlyph(props: React.SVGProps<SVGSVGElement>) {
         </clipPath>
       </defs>
       <g clipPath={clipUrl}>
-        <rect x="2" y="7" width="20" height="7" fill="currentColor" opacity={0.12} />
-        <rect x="2" y="7" width="5" height="7" fill="currentColor" opacity={0.95} />
-        <rect x="7" y="7" width="5.5" height="7" fill="currentColor" opacity={0.62} />
-        <rect x="12.5" y="7" width="4.5" height="7" fill="currentColor" opacity={0.42} />
-        <rect x="17" y="7" width="5" height="7" fill="currentColor" opacity={0.28} />
+        <rect x="2" y="7" width="20" height="7" fill="#3b82f6" opacity={0.12} />
+        <rect x="2" y="7" width="5" height="7" fill="#3b82f6" />
+        <rect x="7" y="7" width="5.5" height="7" fill="#14b8a6" />
+        <rect x="12.5" y="7" width="4.5" height="7" fill="#f5a311" />
+        <rect x="17" y="7" width="5" height="7" fill="#f85569" />
       </g>
       <rect x="2" y="7" width="20" height="7" rx="2.5" ry="2.5" fill="none" stroke="currentColor" strokeWidth={1.1} opacity={0.75} />
-      <text x="4.5" y="18.2" fontSize="3.6" fill="currentColor" opacity={0.55}>
+      <text x="4.5" y="18.2" fontSize="3.6" fill="#3b82f6">
         J
       </text>
-      <text x="9.2" y="18.2" fontSize="3.6" fill="currentColor" opacity={0.55}>
+      <text x="9.2" y="18.2" fontSize="3.6" fill="#14b8a6">
         F
       </text>
-      <text x="13.6" y="18.2" fontSize="3.6" fill="currentColor" opacity={0.55}>
+      <text x="13.6" y="18.2" fontSize="3.6" fill="#f5a311">
         M
       </text>
-      <text x="18.2" y="18.2" fontSize="3.6" fill="currentColor" opacity={0.55}>
+      <text x="18.2" y="18.2" fontSize="3.6" fill="#f85569">
         A
       </text>
     </svg>
@@ -312,16 +302,16 @@ function PaletteSegmentedRectangleGlyph(props: React.SVGProps<SVGSVGElement>) {
         height="10"
         rx="2"
         ry="2"
-        fill="currentColor"
+        fill="#3b82f6"
         fillOpacity={0.1}
         stroke="currentColor"
         strokeOpacity={0.35}
         strokeWidth={1}
       />
-      <rect x="3" y="7" width="3.2" height="8" rx="1" fill="currentColor" opacity={0.95} stroke="currentColor" strokeWidth={0.9} />
-      <rect x="7" y="7" width="3.2" height="8" rx="1" fill="currentColor" opacity={0.75} stroke="currentColor" strokeWidth={0.9} />
-      <rect x="11" y="7" width="3.2" height="8" rx="1" fill="currentColor" opacity={0.55} stroke="currentColor" strokeWidth={0.9} />
-      <rect x="15" y="7" width="5" height="8" rx="1" fill="currentColor" opacity={0.38} stroke="currentColor" strokeWidth={0.9} />
+      <rect x="3" y="7" width="3.2" height="8" rx="1" fill="#0ea5e9" />
+      <rect x="7" y="7" width="3.2" height="8" rx="1" fill="#3b82f6" />
+      <rect x="11" y="7" width="3.2" height="8" rx="1" fill="#8963e8" />
+      <rect x="15" y="7" width="5" height="8" rx="1" fill="#f85569" />
     </svg>
   );
 }
@@ -332,8 +322,7 @@ function PalettePyramidGlyph(props: React.SVGProps<SVGSVGElement>) {
     <svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
       <path
         d="M4.5 20.5 H19.5 L18.5 16.8 H5.5 Z"
-        fill="currentColor"
-        opacity={0.95}
+        fill="#3b82f6"
         stroke="currentColor"
         strokeWidth={1.05}
         strokeOpacity={0.35}
@@ -341,8 +330,7 @@ function PalettePyramidGlyph(props: React.SVGProps<SVGSVGElement>) {
       />
       <path
         d="M5.5 16.65 H18.5 L17.5 13.2 H6.5 Z"
-        fill="currentColor"
-        opacity={0.68}
+        fill="#22c55e"
         stroke="currentColor"
         strokeWidth={1.05}
         strokeOpacity={0.35}
@@ -350,8 +338,7 @@ function PalettePyramidGlyph(props: React.SVGProps<SVGSVGElement>) {
       />
       <path
         d="M6.55 13.05 H17.45 L16.25 9.75 H7.75 Z"
-        fill="currentColor"
-        opacity={0.48}
+        fill="#f5a311"
         stroke="currentColor"
         strokeWidth={1.05}
         strokeOpacity={0.35}
@@ -359,8 +346,7 @@ function PalettePyramidGlyph(props: React.SVGProps<SVGSVGElement>) {
       />
       <path
         d="M7.85 9.6 H16.15 L14.6 5.85 H9.4 Z"
-        fill="currentColor"
-        opacity={0.34}
+        fill="#f85569"
         stroke="currentColor"
         strokeWidth={1.05}
         strokeOpacity={0.35}
@@ -379,15 +365,15 @@ function PaletteTimelineGlyph(props: React.SVGProps<SVGSVGElement>) {
         strokeWidth={1.5}
         strokeLinecap="round"
       />
-      <line x1="6" y1="13.5" x2="6" y2="11" stroke="currentColor" strokeWidth={1.05} opacity={0.5} strokeLinecap="round" />
-      <rect x="4.1" y="5.85" width="3.85" height="5" rx={1} fill="currentColor" opacity={0.92} />
-      <circle cx="6" cy="13.5" r={1.2} fill="currentColor" />
-      <line x1="12" y1="13.5" x2="12" y2="16" stroke="currentColor" strokeWidth={1.05} opacity={0.5} strokeLinecap="round" />
-      <rect x="10.075" y="17.15" width="3.85" height="5" rx={1} fill="currentColor" opacity={0.7} />
-      <circle cx="12" cy="13.5" r={1.2} fill="currentColor" />
-      <line x1="18" y1="13.5" x2="18" y2="11" stroke="currentColor" strokeWidth={1.05} opacity={0.5} strokeLinecap="round" />
-      <rect x="16.1" y="5.85" width="3.85" height="5" rx={1} fill="currentColor" opacity={0.46} />
-      <circle cx="18" cy="13.5" r={1.2} fill="currentColor" />
+      <line x1="6" y1="13.5" x2="6" y2="11" stroke="#3b82f6" strokeWidth={1.05} opacity={0.5} strokeLinecap="round" />
+      <rect x="4.1" y="5.85" width="3.85" height="5" rx={1} fill="#3b82f6" />
+      <circle cx="6" cy="13.5" r={1.2} fill="#3b82f6" />
+      <line x1="12" y1="13.5" x2="12" y2="16" stroke="#14b8a6" strokeWidth={1.05} opacity={0.5} strokeLinecap="round" />
+      <rect x="10.075" y="17.15" width="3.85" height="5" rx={1} fill="#14b8a6" />
+      <circle cx="12" cy="13.5" r={1.2} fill="#14b8a6" />
+      <line x1="18" y1="13.5" x2="18" y2="11" stroke="#f85569" strokeWidth={1.05} opacity={0.5} strokeLinecap="round" />
+      <rect x="16.1" y="5.85" width="3.85" height="5" rx={1} fill="#f85569" />
+      <circle cx="18" cy="13.5" r={1.2} fill="#f85569" />
     </svg>
   );
 }
@@ -403,12 +389,12 @@ function PaletteMindmapGlyph(props: React.SVGProps<SVGSVGElement>) {
         <line x1="12" y1="12" x2="6.65" y2="16.15" />
         <line x1="12" y1="12" x2="6.65" y2="7.7" />
       </g>
-      <rect x="9.3" y="2.65" width="5.35" height="3.65" rx={1} fill="currentColor" opacity={0.52} />
-      <rect x="15.08" y="5.92" width="4.74" height="3.52" rx={0.9} fill="currentColor" opacity={0.62} />
-      <rect x="15.08" y="14.56" width="4.74" height="3.52" rx={0.9} fill="currentColor" opacity={0.44} />
-      <rect x="4.12" y="14.56" width="4.74" height="3.52" rx={0.9} fill="currentColor" opacity={0.72} />
-      <rect x="4.12" y="5.92" width="4.74" height="3.52" rx={0.9} fill="currentColor" opacity={0.56} />
-      <rect x="8.35" y="8.92" width="7.35" height="6.28" rx={1.35} fill="currentColor" opacity={0.94} />
+      <rect x="9.3" y="2.65" width="5.35" height="3.65" rx={1} fill="#8963e8" />
+      <rect x="15.08" y="5.92" width="4.74" height="3.52" rx={0.9} fill="#14b8a6" />
+      <rect x="15.08" y="14.56" width="4.74" height="3.52" rx={0.9} fill="#f85569" />
+      <rect x="4.12" y="14.56" width="4.74" height="3.52" rx={0.9} fill="#f5a311" />
+      <rect x="4.12" y="5.92" width="4.74" height="3.52" rx={0.9} fill="#0ea5e9" />
+      <rect x="8.35" y="8.92" width="7.35" height="6.28" rx={1.35} fill="#3b82f6" />
     </svg>
   );
 }
@@ -1076,7 +1062,7 @@ export function ResourceIcon({ type, imagePath, provider, category, file, iconTy
         );
       case 'cloud':
         return (
-          <svg {...props} viewBox={CLOUD_SHAPE_VIEW_BOX} fill={props.fill || "currentColor"} stroke={props.stroke || "none"} strokeWidth={props.strokeWidth ?? 0}>
+          <svg {...props} viewBox={CLOUD_SHAPE_VIEW_BOX} fill={props.fill || "#55bcf6"} stroke={props.stroke || "none"} strokeWidth={props.strokeWidth ?? 0}>
             <path d={CLOUD_SHAPE_PATH_D} />
           </svg>
         );
@@ -1111,10 +1097,10 @@ export function ResourceIcon({ type, imagePath, provider, category, file, iconTy
             aria-hidden
           >
             {/* Inset 3 — fills more of the 24×24 icon frame than the previous 4/5 inset */}
-            <rect x="3" y="4" width="18" height="14" rx="2" ry="2" fill="currentColor" opacity={0.09} />
+            <rect x="3" y="4" width="18" height="14" rx="2" ry="2" fill="#3b82f6" opacity={0.16} />
             <path
               d="M 3 6 A 2 2 0 0 1 5 4 L 19 4 A 2 2 0 0 1 21 6 L 21 9.25 L 3 9.25 Z"
-              fill="#1f2937"
+              fill="#3478ed"
             />
             <rect
               x="3"

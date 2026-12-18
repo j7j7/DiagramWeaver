@@ -580,7 +580,7 @@
         },
         "arrow": {
           "type": "generic.chart.arrow",
-          "lineVariant": "Omit for a circle. Linear layouts use a wide canvas (820 × 200) and one of ribbon, chevrons, callouts, pins, history, rising, folded, staggered or circles. Each item can set fill, title, subtitle and icon (Lucide name).",
+          "lineVariant": "Omit for a circle. Linear layouts use a wide canvas (820 × 200) and one of ribbon, chevrons, callouts, pins, history, rising, folded, staggered or circles. Each item can set fill, title, subtitle and icon (Lucide name or none).",
           "role": "Segmented circular process arrows: square node, variable wedges with labels, clockwise or anticlockwise flow. arrowStyle chevron|triangle|overlap. colorMode same|hint|hue-step. segmentFillStyle solid|gradient (gradient follows each arc: segmentFillStart at the tail, segmentFill at the head).",
           "chart": {
             "kind": "arrow",
@@ -729,7 +729,7 @@
         "timelineCardW",
         "timelineCardH"
       ],
-      "variants": "Omit timelineVariant for classic cards. milestone uses title, year and progress (0–100). progression uses title and icon. roadmap adds year and uses a curved spine with lineControlPoints and manual entry ratios. Use label for description and borderColor for the accent.",
+      "variants": "Omit timelineVariant for classic cards. milestone uses title, year and progress (0–100). progression uses title and icon. roadmap adds year and uses a curved spine with lineControlPoints and manual entry ratios. Set icon to none to hide it. Use label for description and borderColor for the accent.",
       "entry": {
         "id": "e1",
         "label": "Kickoff",

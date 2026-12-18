@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import type { DiagramNodeData, TimelineEntryData } from "@/lib/types";
 import { shiftHueOfColor } from "@/lib/color-shift";
-import { timelineIcons } from "@/components/diagram/shapes/timeline-markers";
+import { TimelineIconPicker } from "./timeline-icon-picker";
 import { RoadmapPathPicker } from "./roadmap-path-picker";
 import type { RoadmapPath } from "@/lib/roadmap-paths";
 import { Button } from "@/components/ui/button";
@@ -55,17 +55,7 @@ export function TimelineMarkerDialog({ entry, variant, hueDelta, onClose, onSave
             </label>
           </div>
           {variant !== "milestone" && (
-            <fieldset>
-              <legend className="mb-1">Icon</legend>
-              <div className="grid grid-cols-6 gap-1">
-                {Object.entries(timelineIcons).map(([name, Icon]) => (
-                  <Button type="button" key={name} variant={icon === name ? "default" : "outline"}
-                    aria-label={name} title={name} aria-pressed={icon === name} onClick={() => setIcon(name)}>
-                    <Icon size={18} />
-                  </Button>
-                ))}
-              </div>
-            </fieldset>
+            <TimelineIconPicker value={icon} onChange={setIcon} />
           )}
           {variant === "roadmap" && (
             <div>
