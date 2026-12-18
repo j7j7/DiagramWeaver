@@ -160,3 +160,81 @@ test("invalid stored slides pause autosave and keep both original records", asyn
   expect(await page.evaluate(() => localStorage.getItem("dw:presentation:decks-by-tab"))).toContain("invalid");
   expect((await stored(page)).name).toBeUndefined();
 });
+
+test("a damaged presentation cannot replace another tab's valid slides on manual save", async ({ page }) => {
+  await page.addInitScript(tab => {
+    localStorage.setItem("dw:tutorial:completed:v1", "true");
+    localStorage.setItem("dw:tabs", JSON.stringify([tab, { ...tab, id: "other", name: "Other" }]));
+    localStorage.setItem("dw:presentation:decks-by-tab", JSON.stringify({
+      draft: { decks: "invalid" },
+      other: { activeDeckId: "deck", decks: [{
+        id: "deck", name: "Slides", createdAt: 1, updatedAt: 1,
+        slides: [{ id: "second", title: "Keep this slide", diagramDelta: { version: "1.0", operations: [] }, createdAt: 1 }],
+      }] },
+    }));
+    Object.defineProperty(window, "showSaveFilePicker", { value: async () => ({
+      createWritable: async () => ({
+        write: async (text: string) => sessionStorage.setItem("export", text),
+        close: async () => {},
+      }),
+    }) });
+  }, tab);
+  await page.goto("/");
+  await expect(page.getByText(/Could not restore the workspace/)).toBeVisible();
+  const save = await page.evaluate(() => navigator.userAgent.includes("Mac") ? "Meta+s" : "Control+s");
+  await page.keyboard.press(save);
+  await expect(page.getByText("Could not restore slides").first()).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("export"))).toBeNull();
+  await page.locator(".rounded-t-md").filter({ hasText: "Other" }).click();
+  await expect(page.getByTitle("Keep this slide", { exact: true })).toBeVisible();
+  await page.keyboard.press(save);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("export"))).toContain("Keep this slide");
+  expect(await page.evaluate(() => localStorage.getItem("dw:presentation:decks-by-tab"))).toContain("invalid");
+});
+
+test("a reload before the autosave timer fires recovers the latest edit and commits it", async ({ page }) => {
+  await seed(page);
+  await page.goto("/");
+  await expect(page.getByLabel("Close Draft")).toBeVisible();
+  await expect.poll(async () => (await stored(page)).name).toBe("Draft");
+  await rename(page, "Recovered");
+  await expect(page.getByLabel("Close Recovered")).toBeVisible();
+  page.on("dialog", dialog => dialog.accept());
+  await page.reload();
+  await expect(page.getByLabel("Close Recovered")).toBeVisible();
+  await expect.poll(async () => (await stored(page)).name).toBe("Recovered");
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("dw:pending-workspace"))).toBeNull();
+});
+
+test("a pending autosave from a stale window cannot override a newer workspace on reload", async ({ page, context }) => {
+  await seed(page);
+  await page.goto("/");
+  await expect(page.getByLabel("Close Draft")).toBeVisible();
+  await expect.poll(async () => (await stored(page)).name).toBe("Draft");
+  const other = await context.newPage();
+  await other.goto("/");
+  await rename(other, "Latest");
+  await expect.poll(async () => (await stored(other)).name).toBe("Latest");
+  await rename(page, "Stale");
+  page.on("dialog", dialog => dialog.accept());
+  await page.reload();
+  await expect(page.getByLabel("Close Latest")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("dw:pending-workspace"))).toBeNull();
+});
+
+test("closing the first-run tutorial leaves the user's existing diagram intact", async ({page}) => {
+  await page.addInitScript(tab => {
+    const node = {id: "user-node", type: "generic.object.rectangle", label: "Work", x: 70, y: 70};
+    localStorage.setItem("dw:tabs", JSON.stringify([{ ...tab, diagramData: {
+      ...tab.diagramData, nodes: [node], viewState: { x: 5, y: 10, k: 1 },
+    }}]));
+  }, tab);
+  await page.goto("/");
+  const canvas = page.getByTestId("editor-canvas");
+  await expect(canvas.locator('[data-node-id="tutorial-orient-label"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Skip tutorial" }).click();
+  await expect(page.getByLabel("Close tutorial", { exact: true })).toHaveCount(0);
+  await page.waitForTimeout(900);
+  await expect(canvas.locator('[data-node-id="user-node"]')).toHaveCount(1, { timeout: 2500 });
+  await expect(canvas.locator('[data-node-id="tutorial-orient-label"]')).toHaveCount(0);
+});

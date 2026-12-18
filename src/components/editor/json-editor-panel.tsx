@@ -47,6 +47,7 @@ export function JsonEditorPanel({
       connections: prepared.connections || [],
       groupings: prepared.groupings,
       layers: prepared.layers,
+      canvasGuideLines: prepared.canvasGuideLines,
       userDefinedObjects: prepared.userDefinedObjects,
       canvasBackgroundColor: prepared.canvasBackgroundColor,
       globalProperties: prepared.globalProperties,

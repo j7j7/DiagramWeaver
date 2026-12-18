@@ -5,6 +5,9 @@ import type { SelectedItem } from '@/components/editor/diagram-editor-types';
 import { ensureConnectionIds } from '@/lib/connection-order-utils';
 import {
   WorkspaceConflict,
+  loadPendingWorkspace,
+  savePendingWorkspace,
+  clearPendingWorkspace,
   loadTabsFromIndexedDB,
   saveTabsToIndexedDB,
   saveTabsToLocalStorage,
@@ -68,7 +71,7 @@ async function restoreTab(stored: StoredTab, enrich: boolean): Promise<TabState>
     history: stack.history,
     historyIndex: stack.index,
     hasUnsavedPresentations: tab.hasUnsavedPresentations === true,
-    isTutorialTab: tab.isTutorialTab === true || tab.name === TUTORIAL_TAB_NAME,
+    isTutorialTab: tab.isTutorialTab === true,
   };
 }
 
@@ -137,7 +140,10 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
         const hasDb = typeof indexedDB !== 'undefined';
         const current = hasDb ? await loadTabsFromIndexedDB() : null;
         if (cancelled) return;
-        const saved = current ?? loadTabsFromLocalStorage();
+        const durable = current ?? loadTabsFromLocalStorage();
+        const pending = loadPendingWorkspace(durable?.revision ?? 0);
+        const saved = pending ?? durable;
+        if (pending) interacted.current = true; // Commit recovered edits even without new input.
         if (saved) {
           const restored = await Promise.all(saved.tabs.map(tab => restoreTab(tab as StoredTab, hasDb)));
           if (cancelled) return;
@@ -171,33 +177,60 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
 
   // Serialize overlapping commits from this window. Other windows must still
   // match the revision read at startup or returned by the last successful save.
-  const saveWorkspace = useCallback((presentations: PerTabPresentationData) => {
-    if (paused.current || !isLoaded || !tabs.length) return;
+  const pendingSave = useRef<{ flush: () => void; backup: () => void } | null>(null);
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') pendingSave.current?.flush();
+    };
+    const backup = () => {
+      if (interacted.current && !paused.current) pendingSave.current?.backup();
+    };
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (!interacted.current || !pendingSave.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', backup);
+    window.addEventListener('beforeunload', onLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', backup);
+      window.removeEventListener('beforeunload', onLeave);
+    };
+  }, []);
+
+  const scheduleWorkspaceSave = useCallback((presentations: PerTabPresentationData) => {
+    if (!isLoaded || !tabs.length) return;
     if (revision.current > 0 && !interacted.current) return;
-    const rows = tabs.map(tab => ({
-      ...tab,
-      selectedItemIds: Array.from(tab.selectedItemIds),
-      historyRef: historyRefs.current[tab.id],
+    const rows = () => tabs.map(tab => ({
+      ...tab, selectedItemIds: Array.from(tab.selectedItemIds), historyRef: historyRefs.current[tab.id],
     }));
-    writeQueue.current = writeQueue.current.then(async () => {
+    const withoutHistory = (items: ReturnType<typeof rows>) =>
+      items.map(({ history, historyRef, historyIndex, ...rest }) => rest);
+    const commit = async () => {
       if (paused.current) return;
       const save = typeof indexedDB === 'undefined' ? saveTabsToLocalStorage : saveTabsToIndexedDB;
-      const payload = { tabs: rows, activeTabId, presentations, revision: revision.current };
+      const payload = { tabs: rows(), activeTabId, presentations, revision: revision.current };
       try {
         await save(payload);
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
-        const withoutHistory = rows.map(({ history, historyRef, historyIndex, ...rest }) => rest);
-        await save({ ...payload, tabs: withoutHistory });
+        await save({ ...payload, tabs: withoutHistory(payload.tabs) });
       }
       revision.current++;
+      if (pendingSave.current === request) {
+        pendingSave.current = null;
+        clearPendingWorkspace();
+      }
       setStorageWarning(null);
       setStoredPresentations(undefined);
       if (migrateLocal.current) {
         migrateLocal.current = false;
         clearTabsFromLocalStorage();
       }
-    }).catch((error: unknown) => {
+    };
+    const onWriteError = (error: unknown) => {
       if (error instanceof WorkspaceConflict) {
         paused.current = true;
         setStorageWarning('Another window saved a newer workspace. Autosave is paused here. Save changes to files before reloading.');
@@ -205,7 +238,27 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
         console.warn('Could not save workspace', error);
         setStorageWarning('Autosave failed. Save diagrams to files before closing or reloading.');
       }
-    });
+    };
+    let queued = false;
+    const request = {
+      flush: () => {
+        if (queued || paused.current) return;
+        queued = true;
+        writeQueue.current = writeQueue.current.then(commit).catch(onWriteError);
+      },
+      backup: () => {
+        // Store only one copy of undo history. Fall back to just the document if space is tight.
+        const items = rows();
+        const payload = { activeTabId, presentations, revision: revision.current };
+        const withHistory = items.map(({ history, historyIndex, ...rest }) => rest);
+        if (!savePendingWorkspace({ ...payload, tabs: withHistory })) {
+          savePendingWorkspace({ ...payload, tabs: withoutHistory(items) });
+        }
+      },
+    };
+    pendingSave.current = request;
+    const timer = setTimeout(request.flush, 400);
+    return () => clearTimeout(timer);
   }, [tabs, activeTabId, isLoaded]);
 
   const createTab = useCallback(
@@ -324,14 +377,10 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
     return tabs.find(t => t.id === tabId) || null;
   }, [tabs]);
 
-  const updateTab = useCallback((tabId: string, updates: Partial<TabState>) => {
-    setTabs(prev => prev.map(tab => {
-      if (tab.id === tabId) {
-        const updated = { ...tab, ...updates };
-        return updated;
-      }
-      return tab;
-    }));
+  const updateTab = useCallback((tabId: string, updates: Partial<TabState> | ((tab: TabState) => Partial<TabState>)) => {
+    setTabs(prev => prev.map(tab => tab.id === tabId
+      ? { ...tab, ...(typeof updates === 'function' ? updates(tab) : updates) }
+      : tab));
   }, []);
 
   const reorderTabs = useCallback((orderedTabIds: string[]) => {
@@ -348,21 +397,11 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
     });
   }, []);
 
-  const markTabAsSaved = useCallback((tabId?: string) => {
-    const targetId = tabId ?? activeTabId;
-    if (!targetId) return;
-    
-    setTabs(prev => prev.map(tab => {
-      if (tab.id === targetId) {
-        return {
-          ...tab,
-          savedDataHash: JSON.stringify(tab.diagramData),
-          hasUnsavedPresentations: false,
-        };
-      }
-      return tab;
-    }));
-  }, [activeTabId]);
+  const markTabAsSaved = useCallback((id: string, savedDataHash: string, slidesChanged: boolean) => {
+    setTabs(prev => prev.map(tab => tab.id === id
+      ? { ...tab, savedDataHash, hasUnsavedPresentations: slidesChanged }
+      : tab));
+  }, []);
 
   const fingerprints = useRef(new WeakMap<DiagramData, string>());
   const tabSummaries = useMemo(() => tabs.map((t) => {
@@ -381,7 +420,7 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
 
   return {
     tabs: tabSummaries,
-    saveWorkspace,
+    scheduleWorkspaceSave,
     storageWarning,
     storedPresentations,
     onLoadError,

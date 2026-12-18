@@ -15,6 +15,7 @@ import type {
   CompactOpCode,
   CompactAnimationStateV2,
 } from "@/lib/diagram-editor/editor-support";
+import { stripPresentationImagesForHistory } from "@/lib/editor-history-snapshot";
 import { projectVisibleDiagram } from "@/lib/presentation-delta";
 import type { TabState } from "@/hooks/use-diagram-tabs";
 import type { DiagramEditorToastFn } from "@/components/editor/diagram-editor-inner-props";
@@ -31,19 +32,25 @@ function downloadJson(json: string, filename: string) {
   a.href = url;
   a.download = filename;
   document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  try {
+    // A cancelled click must not count as a save on download-only browsers.
+    return a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+  } finally {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
 }
 
 export interface CreateDiagramSaveHandlerParams {
   activeTabId: string | null;
   getTab: (tabId: string) => TabState | null;
   updateTab: (tabId: string, updates: Partial<TabState>) => void;
-  markTabAsSaved: (tabId?: string) => void;
+  canSaveTab?: (tabId: string) => boolean;
+  markTabAsSaved: (tabId: string, savedDataHash: string, slidesChanged: boolean) => void;
   toast: DiagramEditorToastFn;
   getPresentationForTab: (tabId: string) => {
     masterDiagram: DiagramData | null;
+    draftDiagram?: DiagramData | null;
     decks: PresentationDeck[];
     activeDeckId: string | null;
   } | undefined;
@@ -55,6 +62,7 @@ export interface CreateDiagramSaveHandlerParams {
  */
 export function createDiagramSaveHandler({
   activeTabId,
+  canSaveTab,
   getTab,
   updateTab,
   markTabAsSaved,
@@ -63,7 +71,7 @@ export function createDiagramSaveHandler({
 }: CreateDiagramSaveHandlerParams): (tabId?: string) => Promise<boolean> {
   return async (tabId?: string): Promise<boolean> => {
     const targetTabId = (typeof tabId === "string" ? tabId : undefined) ?? activeTabId;
-    if (!targetTabId) return false;
+    if (!targetTabId || (canSaveTab && !canSaveTab(targetTabId))) return false;
     const targetTab = getTab(targetTabId);
     if (!targetTab) return false;
 
@@ -149,6 +157,8 @@ export function createDiagramSaveHandler({
           d: compactOps.length > 0 ? { o: compactOps } : undefined,
           r: compactRefs.n || compactRefs.l || compactRefs.c ? compactRefs : undefined,
           t: slide.title && slide.title !== defaultTitle ? slide.title : undefined,
+          description: slide.description,
+          visibleLayerIds: slide.visibleLayerIds,
           a: hasCompactAnimation ? compactAnimation : undefined,
           z:
             typeof slide.autoZoomLevel === "number" && Number.isFinite(slide.autoZoomLevel)
@@ -200,6 +210,26 @@ export function createDiagramSaveHandler({
       return false;
     }
 
+    // Compare the exact saved revision, ignoring regenerated thumbnail images.
+    const savedDataHash = JSON.stringify(targetTab.diagramData);
+    const slideFingerprint = (state: typeof presentation) => JSON.stringify([
+      stripPresentationImagesForHistory(state?.decks ?? []), state?.activeDeckId, state?.draftDiagram,
+    ]);
+    const savedSlides = slideFingerprint(presentation);
+    const finishSave = (fileName: string, message: string) => {
+      const latest = getTab(targetTabId);
+      if (!latest) return false;
+      const slidesChanged = savedSlides !== slideFingerprint(getPresentationForTab(targetTabId));
+      if (latest.name === targetTab.name) updateTab(targetTabId, { name: getFilenameStem(fileName) });
+      markTabAsSaved(targetTabId, savedDataHash, slidesChanged);
+      if (slidesChanged || JSON.stringify(latest.diagramData) !== savedDataHash) {
+        toast({ title: "Earlier version saved", description: "Your newer edits still need to be saved." });
+        return false;
+      }
+      toast({ title: "Diagram Saved", description: message });
+      return true;
+    };
+
     if ("showSaveFilePicker" in window) {
       try {
         const handle = await (window as any).showSaveFilePicker({
@@ -215,10 +245,7 @@ export function createDiagramSaveHandler({
         await writable.write(jsonString);
         await writable.close();
         const fileName = "name" in handle ? String(handle.name) : suggestedName;
-        updateTab(targetTabId, { name: getFilenameStem(fileName) });
-        markTabAsSaved(targetTabId);
-        toast({ title: "Diagram Saved", description: "Your diagram has been saved successfully." });
-        return true;
+        return finishSave(fileName, "Your diagram has been saved successfully.");
       } catch (error: unknown) {
         if (
           error &&
@@ -227,14 +254,18 @@ export function createDiagramSaveHandler({
           (error as { name?: string }).name === "AbortError"
         )
           return false;
-        console.log("File System Access API failed, falling back to download:", error);
+        // A fallback download cannot confirm a failed write to the chosen file.
+        if (window.confirm("The file could not be saved. Download a separate copy? This tab will stay open.")) {
+          downloadJson(jsonString, suggestedName);
+        }
+        return false;
       }
     }
 
-    downloadJson(jsonString, suggestedName);
-    updateTab(targetTabId, { name: getFilenameStem(suggestedName) });
-    markTabAsSaved(targetTabId);
-    toast({ title: "Diagram Saved", description: "Your diagram has been downloaded." });
-    return true;
+    if (!downloadJson(jsonString, suggestedName)) {
+      toast({ title: "Download cancelled", description: "Your changes are still unsaved." });
+      return false;
+    }
+    return finishSave(suggestedName, "Your diagram download has started.");
   };
 }

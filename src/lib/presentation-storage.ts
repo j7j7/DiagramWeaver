@@ -30,27 +30,34 @@ async function readLegacyPresentations(): Promise<unknown> {
 
 // An empty map is authoritative. Only consult older stores when the key is absent.
 // Migration is committed by the next version-checked workspace save.
-export async function loadPresentationsByTab(stored?: unknown): Promise<PerTabPresentationData | null> {
+export async function loadPresentationsByTab(stored?: unknown): Promise<{
+  byTab: PerTabPresentationData;
+  failedTabIds: string[];
+}> {
   let raw = stored;
   if (raw === undefined && typeof indexedDB !== 'undefined') raw = await readLegacyPresentations();
   if (raw === undefined) {
     const saved = localStorage.getItem('dw:presentation:decks-by-tab');
-    if (saved === null) return null;
+    if (saved === null) return { byTab: {}, failedTabIds: [] };
     raw = JSON.parse(saved);
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid saved presentations');
-  const result: PerTabPresentationData = {};
+  const byTab: PerTabPresentationData = {};
+  const failedTabIds: string[] = [];
   for (const [tabId, entry] of Object.entries(raw)) {
-    if (!entry || typeof entry !== 'object') throw new Error('Invalid saved presentation');
-    const { decks, activeDeckId, activeSlideId } = entry;
-    const parsed = PresentationDeckListSchema.parse(decks);
-    if (parsed.length) {
-      result[tabId] = {
-        decks: parsed.map(migratePresentationDeckToUnifiedSlides),
+    const parsed = PresentationDeckListSchema.safeParse(entry?.decks);
+    if (!parsed.success) {
+      failedTabIds.push(tabId);
+      continue;
+    }
+    if (parsed.data.length) {
+      const { activeDeckId, activeSlideId } = entry;
+      byTab[tabId] = {
+        decks: parsed.data.map(migratePresentationDeckToUnifiedSlides),
         activeDeckId: typeof activeDeckId === 'string' ? activeDeckId : null,
         activeSlideId: typeof activeSlideId === 'string' ? activeSlideId : null,
       };
     }
   }
-  return Object.keys(result).length ? result : null;
+  return { byTab, failedTabIds };
 }

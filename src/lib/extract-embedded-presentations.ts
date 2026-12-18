@@ -1,3 +1,4 @@
+import { buildBaseNodeMap, type CompactDeckV2, type CompactSlideV2 } from '@/lib/diagram-editor/editor-support';
 import type { DiagramConnectionData, DiagramData, DiagramDelta, PresentationDeck, Slide } from '@/lib/types';
 import { ensureConnectionIds } from '@/lib/connection-order-utils';
 import { PresentationDeckListSchema } from '@/lib/schemas';
@@ -31,16 +32,7 @@ function safeClone<T>(value: T): T {
   return JSON.parse(serialized) as T;
 }
 
-function buildBaseNodeMap(baseDiagram: DiagramData): Map<string, DiagramData['nodes'][number]> {
-  const map = new Map<string, DiagramData['nodes'][number]>();
-  for (const node of baseDiagram.nodes || []) {
-    if (node?.id) map.set(node.id, node);
-  }
-  return map;
-}
-
-function expandNodeIdsToNodes(ids: string[], baseDiagram: DiagramData): DiagramData['nodes'] {
-  const baseNodeMap = buildBaseNodeMap(baseDiagram);
+function expandNodeIdsToNodes(ids: string[], baseNodeMap: ReturnType<typeof buildBaseNodeMap>): DiagramData['nodes'] {
   const expanded: DiagramData['nodes'] = [];
   for (const id of ids) {
     const node = baseNodeMap.get(id);
@@ -60,37 +52,6 @@ function expandVisibleLayerIdsToLayers(
     visible: visibleSet.has(layer.id),
   }));
 }
-
-type CompactAnimationStateV2 = {
-  e?: 0;
-  f?: string[];
-  x?: string[];
-};
-
-type CompactSlideV2 = {
-  d?: { o: [number, string, unknown?][] };
-  r?: {
-    n?: string[];
-    l?: string[];
-    c?: unknown[];
-    ni?: number;
-    li?: number;
-    ci?: number;
-  };
-  t?: string;
-  a?: CompactAnimationStateV2;
-  z?: number;
-  px?: number;
-  py?: number;
-};
-
-type CompactDeckV2 = {
-  n?: string;
-  tn?: string[][];
-  tl?: string[][];
-  tc?: unknown[][];
-  s: CompactSlideV2[];
-};
 
 export interface ExtractedEmbeddedPresentations {
   decks: PresentationDeck[];
@@ -124,6 +85,7 @@ export function extractEmbeddedPresentations(
     const now = Date.now();
     const baseForPresentationExpansion = projectVisibleDiagram(baseDiagram);
 
+    const baseNodeMap = buildBaseNodeMap(baseForPresentationExpansion);
     const hydratedDecks: PresentationDeck[] = (compactRaw.d as CompactDeckV2[]).map((rawDeck, deckIndex) => {
       const deck = (rawDeck && typeof rawDeck === 'object' ? rawDeck : {}) as CompactDeckV2;
       const slidesRaw = Array.isArray(deck.s) ? deck.s : [];
@@ -161,7 +123,7 @@ export function extractEmbeddedPresentations(
           operations.push({
             op: 'replace',
             path: '/nodes',
-            value: expandNodeIdsToNodes(nodeIdsFromRefs, baseForPresentationExpansion),
+            value: expandNodeIdsToNodes(nodeIdsFromRefs, baseNodeMap),
           });
         }
 
@@ -204,6 +166,9 @@ export function extractEmbeddedPresentations(
         return {
           id: slideIndex === 0 ? primarySlideId : `slide-${now}-${deckIndex}-${slideIndex}`,
           title: slide.t || `Snapshot ${slideIndex + 1}`,
+          description: typeof slide.description === 'string' ? slide.description : undefined,
+          visibleLayerIds: Array.isArray(slide.visibleLayerIds) && slide.visibleLayerIds.every(id => typeof id === 'string')
+            ? slide.visibleLayerIds : undefined,
           snapshotImage: PRESENTATION_THUMBNAIL_PLACEHOLDER,
           diagramDelta: {
             version: '1.0',
@@ -232,7 +197,7 @@ export function extractEmbeddedPresentations(
         ? (hydratedDecks[compactRaw.ai]?.id ?? hydratedDecks[0]?.id ?? null)
         : (hydratedDecks[0]?.id ?? null);
 
-    const baseVisible = projectVisibleDiagram(baseDiagram);
+    const baseVisible = baseForPresentationExpansion;
     const decksAfterUnified = migratePresentationDecks(hydratedDecks);
     return {
       decks: decksAfterUnified.map((d) => migratePresentationDeckToMaster(d, baseVisible)),

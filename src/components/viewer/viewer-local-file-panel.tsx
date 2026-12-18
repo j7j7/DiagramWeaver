@@ -5,7 +5,7 @@ import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { parseImportJsonText } from "@/lib/import-json-limits";
+import { assertImportJsonSize, parseImportJsonText } from "@/lib/import-json-limits";
 import { viewerDataFromUnknownJson, type ViewerData } from "@/lib/viewer-utils";
 
 export interface ViewerLocalFilePanelProps {
@@ -21,6 +21,12 @@ export function ViewerLocalFilePanel({ onLoaded, onError, errorMessage, classNam
 
   const processFile = useCallback(
     (file: File) => {
+      try {
+        assertImportJsonSize(file.size);
+      } catch (error) {
+        onError(error instanceof Error ? error.message : "Invalid file size.");
+        return;
+      }
       const reader = new FileReader();
       reader.onload = () => {
         void (async () => {

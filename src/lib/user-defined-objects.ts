@@ -137,13 +137,12 @@ export function prepareDiagramDataForJsonExport(
   library?: Record<string, UserDefinedObject>,
 ): DiagramData {
   const lib = library ?? loadUserDefinedObjectsLibrary();
-  const embedLevel = (data: DiagramData): DiagramData => embedUsedUserDefinedObjects(data, lib);
-  let result = embedLevel(diagram);
+  let result = embedUsedUserDefinedObjects(diagram, lib);
   if (result.subDiagrams && Object.keys(result.subDiagrams).length > 0) {
     result = {
       ...result,
       subDiagrams: Object.fromEntries(
-        Object.entries(result.subDiagrams).map(([id, sub]) => [id, embedLevel(sub)]),
+        Object.entries(result.subDiagrams).map(([id, sub]) => [id, prepareDiagramDataForJsonExport(sub, lib)]),
       ),
     };
   }

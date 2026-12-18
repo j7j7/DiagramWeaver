@@ -2,7 +2,6 @@
 import React, { useState, useCallback, useLayoutEffect, useRef } from 'react';
 import { X, GripVertical } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { TUTORIAL_TAB_NAME } from '@/hooks/use-diagram-tabs';
 
 export interface TabData {
   id: string;
@@ -181,10 +180,10 @@ export function TabBar({
               className={cn(
                 'text-sm whitespace-nowrap',
                 tab.isModified && 'font-semibold',
-                onTabRename && !tab.isTutorialTab && tab.name !== TUTORIAL_TAB_NAME && 'cursor-text',
+                onTabRename && !tab.isTutorialTab && 'cursor-text',
               )}
               onDoubleClick={(e) => {
-                if (!onTabRename || tab.isTutorialTab || tab.name === TUTORIAL_TAB_NAME) return;
+                if (!onTabRename || tab.isTutorialTab) return;
                 e.preventDefault();
                 e.stopPropagation();
                 setEditingTabId(tab.id);

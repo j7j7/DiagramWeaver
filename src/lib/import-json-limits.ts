@@ -18,10 +18,39 @@ export function getUtf8ByteLength(text: string): number {
   return text.length;
 }
 
-export function assertImportJsonTextWithinLimit(text: string): void {
-  const bytes = getUtf8ByteLength(text);
+export function assertImportJsonSize(bytes: number): void {
   if (bytes > IMPORT_MAX_JSON_BYTES) {
     throw new Error(`JSON size exceeds maximum import limit of ${formatImportMaxJsonSizeMb()}`);
+  }
+}
+
+export function assertImportJsonTextWithinLimit(text: string): void {
+  assertImportJsonSize(getUtf8ByteLength(text));
+}
+
+/** Count decoded body bytes even when a server omits Content-Length or compresses the response. */
+export async function readImportJsonResponse(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    if (!response.headers.has("content-encoding")) {
+      assertImportJsonSize(Number(response.headers.get("content-length")));
+    }
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      assertImportJsonSize(bytes);
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
 }
 

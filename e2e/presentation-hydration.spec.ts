@@ -46,6 +46,18 @@ test("switching tabs while legacy slides load restores the active tab and keeps 
   const tab = (name: string) => page.locator(".rounded-t-md.cursor-pointer").filter({ hasText: name });
   await tab("Beta").click();
   await expect(tab("Beta")).toHaveClass(/bg-background/);
+  // Neither direct Save nor closing a tab may act on an empty placeholder deck.
+  await page.evaluate(() => {
+    Object.defineProperty(window, "showSaveFilePicker", {
+      configurable: true, value: async () => { sessionStorage.setItem("earlySave", "yes"); },
+    });
+  });
+  await page.keyboard.press(await page.evaluate(() => navigator.userAgent.includes("Mac") ? "Meta+s" : "Control+s"));
+  await expect(page.getByText("Slides are still loading").first()).toBeVisible();
+  await tab("Beta").getByLabel("Close Beta").click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(tab("Beta")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("earlySave"))).toBeNull();
   await page.evaluate(() => window.dispatchEvent(new Event("resumeSlides")));
   await expect(page.getByTitle("Beta slides", { exact: true })).toBeVisible();
   await tab("Alpha").click();

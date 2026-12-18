@@ -75,10 +75,8 @@ export function useDiagramEditorHistory({
   activeTabRef.current = activeTab;
   const onHistoryEntryCommittedRef = useRef(onHistoryEntryCommitted);
   onHistoryEntryCommittedRef.current = onHistoryEntryCommitted;
-  /** Skip debounced capture while undo/redo is applying a snapshot. */
-  const applyingHistoryRef = useRef(false);
-  const applyingHistoryClearTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** After undo/redo, only sync the tip in place (preserve redo) until this timestamp. */
+  const restoringIndexRef = useRef<number | null>(null);
+  /** Structural slide operations have their own undo stack. */
   const suppressHistoryPushUntilRef = useRef(0);
   const historyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -99,22 +97,22 @@ export function useDiagramEditorHistory({
     updateActiveTab({ history: next, historyIndex: index });
   }, [setHistoryRef, updateActiveTab]);
 
-  const beginApplyingHistory = useCallback(() => {
-    applyingHistoryRef.current = true;
-    suppressHistoryPushUntilRef.current = Date.now() + 2000;
+  const beginApplyingHistory = useCallback((index: number) => {
+    restoringIndexRef.current = index;
+    suppressHistoryPushUntilRef.current = 0;
     if (historyTimeoutRef.current) {
       clearTimeout(historyTimeoutRef.current);
       historyTimeoutRef.current = null;
     }
-    if (applyingHistoryClearTimeoutRef.current) {
-      clearTimeout(applyingHistoryClearTimeoutRef.current);
-    }
-    applyingHistoryClearTimeoutRef.current = setTimeout(() => {
-      applyingHistoryClearTimeoutRef.current = null;
-      syncCurrentHistorySlot();
-      applyingHistoryRef.current = false;
-    }, 500);
-  }, [syncCurrentHistorySlot]);
+  }, []);
+
+  // Only normalize the restored snapshot on the render that applies it.
+  // Later edits must branch history, even if they arrive immediately.
+  useEffect(() => {
+    if (restoringIndexRef.current !== historyIndex) return;
+    restoringIndexRef.current = null;
+    syncCurrentHistorySlot();
+  }, [historyIndex, syncCurrentHistorySlot]);
 
   const persistHistoryState = useCallback(
     (next: { history: string[]; index: number }) => {
@@ -191,7 +189,6 @@ export function useDiagramEditorHistory({
   );
 
   const updateHistory = useCallback(() => {
-    if (applyingHistoryRef.current) return;
     if (isDraggingRef.current) return;
     if (Date.now() < suppressHistoryPushUntilRef.current) {
       syncCurrentHistorySlot();
@@ -212,7 +209,7 @@ export function useDiagramEditorHistory({
       clearTimeout(historyTimeoutRef.current);
     }
 
-    if (isDragging || applyingHistoryRef.current) {
+    if (isDragging) {
       return;
     }
 
@@ -233,7 +230,7 @@ export function useDiagramEditorHistory({
 
     if (currentIndex > 0) {
       const newIndex = currentIndex - 1;
-      beginApplyingHistory();
+      beginApplyingHistory(newIndex);
       persistHistoryState({ history: currentHistory, index: newIndex });
       const snapshot = parseEditorHistorySnapshot(currentHistory[newIndex]);
       onApplyHistorySnapshot(snapshot);
@@ -249,7 +246,7 @@ export function useDiagramEditorHistory({
 
     if (currentIndex < currentHistory.length - 1) {
       const newIndex = currentIndex + 1;
-      beginApplyingHistory();
+      beginApplyingHistory(newIndex);
       persistHistoryState({ history: currentHistory, index: newIndex });
       const snapshot = parseEditorHistorySnapshot(currentHistory[newIndex]);
       onApplyHistorySnapshot(snapshot);
@@ -266,7 +263,7 @@ export function useDiagramEditorHistory({
       const { history: currentHistory, index: currentIndex } = historyRef.current;
       if (targetIndex < 0 || targetIndex >= currentHistory.length) return false;
       if (targetIndex === currentIndex) return true;
-      beginApplyingHistory();
+      beginApplyingHistory(targetIndex);
       persistHistoryState({ history: currentHistory, index: targetIndex });
       const snapshot = parseEditorHistorySnapshot(currentHistory[targetIndex]);
       onApplyHistorySnapshot(snapshot);

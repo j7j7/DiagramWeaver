@@ -1,7 +1,7 @@
 import type { DiagramData, HierarchicalDiagramData } from './types';
 import { DiagramDataSchema, HierarchicalDiagramDataSchema } from './schemas';
 import { convertFromNestedHierarchy } from './nested-hierarchy';
-import { flattenDiagramOnImport, type RawDiagramData } from './flatten-on-import';
+import { assertDiagramImportShape, flattenDiagramOnImport } from './flatten-on-import';
 import { ensureConnectionIds } from './connection-order-utils';
 import { extractEmbeddedPresentations, type ExtractedEmbeddedPresentations } from './extract-embedded-presentations';
 import { collapsePresentationDecksToOne } from './presentation-deck-merge';
@@ -12,8 +12,9 @@ import { enrichDiagramResourceMetadata } from './resource-catalog';
 import { decodeViewerJson } from './viewer-url';
 import {
   IMPORT_MAX_JSON_BYTES,
-  assertImportJsonTextWithinLimit,
   assertSubDiagramDepthWithinLimit,
+  parseImportJsonText,
+  readImportJsonResponse,
 } from './import-json-limits';
 
 /** @deprecated Use {@link IMPORT_MAX_JSON_BYTES} from `import-json-limits`. */
@@ -142,13 +143,7 @@ export function parseViewerParams(
  */
 export function decodeJsonParam(encoded: string): unknown {
   try {
-    const decoded = decodeViewerJson(encoded);
-    
-    // Check size limit
-    assertImportJsonTextWithinLimit(decoded);
-    const parsed: unknown = JSON.parse(decoded);
-    assertSubDiagramDepthWithinLimit(parsed);
-    return parsed;
+    return parseImportJsonText(decodeViewerJson(encoded));
   } catch (error) {
     if (error instanceof Error) {
       throw new Error(`Failed to decode JSON parameter: ${error.message}`);
@@ -188,11 +183,7 @@ export async function fetchRemoteJson(url: string): Promise<unknown> {
       console.warn(`Unexpected content-type: ${contentType}. Expected application/json`);
     }
 
-    const text = await response.text();
-    assertImportJsonTextWithinLimit(text);
-    const parsed: unknown = JSON.parse(text);
-    assertSubDiagramDepthWithinLimit(parsed);
-    return parsed;
+    return parseImportJsonText(await readImportJsonResponse(response));
   } catch (error) {
     if (error instanceof Error) {
       if (error.name === 'AbortError') {
@@ -213,14 +204,12 @@ export function validateAndConvertJson(json: unknown): DiagramData {
 }
 
 function validateAndConvertJsonSync(json: unknown): DiagramData {
+  assertDiagramImportShape(json);
   assertSubDiagramDepthWithinLimit(json);
   // Check if this is hierarchical format (has zones with nested children)
-  const isHierarchical = typeof json === 'object' && json !== null &&
-    'zones' in json && Array.isArray((json as any).zones) &&
-    (json as any).zones.some((zone: any) => 
-      zone.children && Array.isArray(zone.children) &&
-      zone.children.some((child: any) => child && typeof child === 'object')
-    );
+  const isHierarchical = json.zones?.some(zone =>
+    zone.children?.some(child => child && typeof child === 'object')
+  );
 
   let dataToValidate: unknown = json;
 
@@ -232,9 +221,9 @@ function validateAndConvertJsonSync(json: unknown): DiagramData {
     }
     // Convert hierarchical to flat format
     dataToValidate = convertFromNestedHierarchy(hierarchicalResult.data as HierarchicalDiagramData);
-  } else if (typeof json === 'object' && json !== null && 'zones' in json && Array.isArray((json as any).zones) && (json as any).zones.length > 0) {
+  } else if (json.zones?.length) {
     // Flat format with zones - flatten to extract nodes (preserves subDiagrams)
-    dataToValidate = flattenDiagramOnImport(json as unknown as RawDiagramData);
+    dataToValidate = flattenDiagramOnImport(json);
   }
 
   // Validate flat format

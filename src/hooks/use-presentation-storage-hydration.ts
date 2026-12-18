@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useEffect, useEffectEvent, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { DiagramData, PresentationDeck } from "@/lib/types";
 import { loadPresentationsByTab } from "@/lib/presentation-storage";
 import { collapsePresentationDecksToOne } from "@/lib/presentation-deck-merge";
@@ -19,6 +19,7 @@ type TabPresentationState = Record<
 
 export interface UsePresentationStorageHydrationParams {
   isLoaded: boolean;
+  tabs: ReadonlyArray<{ id: string }>;
   presentationStorageHydrated: boolean;
   storedPresentations?: unknown;
   setPresentationStorageHydrated: Dispatch<SetStateAction<boolean>>;
@@ -35,6 +36,7 @@ export interface UsePresentationStorageHydrationParams {
  */
 export function usePresentationStorageHydration({
   isLoaded,
+  tabs,
   presentationStorageHydrated,
   storedPresentations,
   setPresentationStorageHydrated,
@@ -44,7 +46,9 @@ export function usePresentationStorageHydration({
   setActivePresentationDeckId,
   setActivePresentationSlideId,
   onLoadError,
-}: UsePresentationStorageHydrationParams): void {
+}: UsePresentationStorageHydrationParams) {
+  const [failedTabs, setFailedTabs] = useState<ReadonlySet<string>>(new Set());
+  const currentTabIds = useEffectEvent(() => tabs.map(tab => tab.id));
   // Storage returns all tabs. Resolve the active one when the read completes.
   const currentTabId = useEffectEvent(() => activeTabId);
 
@@ -52,10 +56,15 @@ export function usePresentationStorageHydration({
     if (!isLoaded || presentationStorageHydrated) return;
 
     let cancelled = false;
+    const restoringIds = currentTabIds();
 
     loadPresentationsByTab(storedPresentations)
-      .then((byTab) => {
-        if (cancelled || !byTab) return;
+      .then(({ byTab, failedTabIds }) => {
+        if (cancelled) return;
+        if (failedTabIds.length) {
+          setFailedTabs(new Set(failedTabIds));
+          onLoadError?.(new Error("Invalid saved slides in " + failedTabIds.length + " tab(s)"));
+        }
 
         const id = currentTabId();
         for (const [tabId, entry] of Object.entries(byTab)) {
@@ -82,7 +91,9 @@ export function usePresentationStorageHydration({
         }
       })
       .catch((error: unknown) => {
-        if (!cancelled) onLoadError?.(error);
+        if (cancelled) return;
+        setFailedTabs(new Set(restoringIds));
+        onLoadError?.(error);
       })
       .finally(() => {
         if (!cancelled) {
@@ -104,4 +115,5 @@ export function usePresentationStorageHydration({
     setActivePresentationSlideId,
     setPresentationStorageHydrated,
   ]);
+  return failedTabs;
 }

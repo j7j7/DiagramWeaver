@@ -243,6 +243,8 @@ export type CompactSlideV2 = {
     ci?: number;
   };
   t?: string;
+  description?: string;
+  visibleLayerIds?: string[];
   a?: CompactAnimationStateV2;
   z?: number;
   px?: number;

@@ -1,6 +1,6 @@
 import type { DiagramData, DiagramNodeData } from '@/lib/types';
 import { DiagramDataSchema } from '@/lib/schemas';
-import { flattenDiagramOnImport, type RawDiagramData } from '@/lib/flatten-on-import';
+import { assertDiagramImportShape, flattenDiagramOnImport } from '@/lib/flatten-on-import';
 import { ensureConnectionIds } from '@/lib/connection-order-utils';
 import { ensureDiagramLayersPersisted } from '@/lib/layers-utils';
 import { normalizeHttpImageUrl, sanitizeCustomIconsInDiagram } from '@/lib/custom-icon-utils';
@@ -13,8 +13,9 @@ import { enrichDiagramResourceMetadata } from '@/lib/resource-catalog';
  * Does not enrich resource icon metadata — use {@link parseDiagramJson} for full import.
  */
 export function parseDiagramJsonSync(json: unknown): DiagramData {
+  assertDiagramImportShape(json);
   assertSubDiagramDepthWithinLimit(json);
-  const flattened = flattenDiagramOnImport((json || {}) as RawDiagramData);
+  const flattened = flattenDiagramOnImport(json);
   assertSubDiagramDepthWithinLimit(flattened);
 
   const preSanitized = {

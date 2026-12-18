@@ -9,6 +9,7 @@ import { getDefaultLayersConfig } from "@/lib/layers-utils";
 import { applyDiagramDelta, computeDiagramDelta } from "@/lib/presentation-delta";
 import { createPresentationPrimarySlide } from "@/lib/presentation-primary-slide";
 import type { DiagramData, PresentationDeck } from "@/lib/types";
+import { collectUserDefinedObjectsFromDiagramTree, prepareDiagramDataForJsonExport } from "@/lib/user-defined-objects";
 import { validateAndConvertJson } from "@/lib/viewer-utils";
 
 function diagram(label: string): DiagramData {
@@ -33,7 +34,7 @@ async function save(target: DiagramData, deck?: PresentationDeck, background = f
   let written: string | undefined;
   let warning: string | undefined;
   let download: string | undefined;
-  const globals = ["window", "localStorage", "document"] as const;
+  const globals = ["window", "localStorage", "document", "MouseEvent"] as const;
   const originals = globals.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
   try {
     Object.defineProperties(globalThis, {
@@ -47,9 +48,10 @@ async function save(target: DiagramData, deck?: PresentationDeck, background = f
         confirm: (message: string) => { warning = message; return backup; },
       } },
       localStorage: { configurable: true, value: { getItem: () => null } },
+      MouseEvent: { configurable: true, value: class {} },
       document: { configurable: true, value: {
         body: { appendChild() {}, removeChild() {} },
-        createElement: () => ({ download: "", click() { download = this.download; } }),
+        createElement: () => ({ download: "", dispatchEvent() { download = this.download; return true; } }),
       } },
     });
     const handler = createDiagramSaveHandler({
@@ -99,7 +101,7 @@ test("Save & Close writes the background tab's own deck and restores slide chang
     id: "target-deck", name: "Target deck", createdAt: 1, updatedAt: 1,
     slides: [
       createPresentationPrimarySlide("target-deck"),
-      { id: "deleted", diagramDelta: computeDiagramDelta(base, changed), createdAt: 2 },
+      { id: "deleted", description: "Present this slide", visibleLayerIds: ["extra"], diagramDelta: computeDiagramDelta(base, changed), createdAt: 2 },
       { id: "routed", diagramDelta: computeDiagramDelta(base, routed), createdAt: 3 },
     ],
   };
@@ -113,6 +115,10 @@ test("Save & Close writes the background tab's own deck and restores slide chang
   expect(restored.nodes[0].label).toBe("Target");
   expect(decks.map((d) => d.name)).toEqual(["Target deck"]);
   const [, deletion, route] = decks[0].slides;
+  expect(deletion.description).toBe("Present this slide");
+  expect(deletion.visibleLayerIds).toEqual(["extra"]);
+  expect(route.description).toBeUndefined();
+  expect(route.visibleLayerIds).toBeUndefined();
   const reduced = applyDiagramDelta(restored, deletion.diagramDelta);
   expect(reduced.nodes.map((n) => n.label)).toEqual(["Target"]);
   expect(reduced.layers).toEqual(changed.layers);
@@ -158,4 +164,20 @@ test("oversized UTF-8 diagrams stay unsaved and only offer a separate backup", a
     expect(result.written).toBeUndefined();
     expect(result.download).toBe(backup ? "active.backup.json" : undefined);
   }
+});
+
+test("deeply nested objects travel with the exported diagram without unrelated library entries", () => {
+  const leaf = diagram("Leaf");
+  leaf.nodes[0].userDefinedObjectId = "shared";
+  const definition = {
+    id: "shared", name: "Object", iconSvg: "<svg/>", createdAt: 1, updatedAt: 1,
+    template: { nodes: [], connections: [], width: 80, height: 30 },
+  };
+  const root = { ...diagram("Root"), subDiagrams: { sub: { ...diagram("Sub"), subDiagrams: { leaf } } } };
+  const exported = prepareDiagramDataForJsonExport(root, {
+    shared: definition, unused: { ...definition, id: "unused" },
+  });
+  const parsed = parseDiagramJsonSync(JSON.parse(JSON.stringify(exported)));
+  expect(collectUserDefinedObjectsFromDiagramTree(parsed)).toEqual({ shared: definition });
+  expect(leaf.userDefinedObjects).toBeUndefined();
 });

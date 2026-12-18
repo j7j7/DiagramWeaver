@@ -17,7 +17,8 @@ import { useLayers } from '@/hooks/use-layers';
 import { useLayerAnimation } from '@/hooks/use-layer-animation';
 import { useConnectionAnimationIdlePause } from '@/hooks/use-connection-animation-idle';
 import { collectAllIdsInDiagram, sanitizeImportedDiagram } from '@/lib/import-sanitize';
-import { parseImportJsonText } from '@/lib/import-json-limits';
+import { assertImportJsonSize, parseImportJsonText, readImportJsonResponse } from '@/lib/import-json-limits';
+import { enrichDiagramResourceMetadata } from '@/lib/resource-catalog';
 import { parseDiagramJson, parseDiagramJsonSync } from '@/lib/diagram-json-import';
 import { getDiagramAtStack, updateDiagramAtStack, addSubDiagramAtStack, removeSubDiagramAtStack } from '@/lib/sub-diagram-utils';
 import { sanitizeViewState } from '@/lib/view-state-utils';
@@ -506,7 +507,7 @@ export default function DiagramEditor() {
 
   // Tab management
   const {
-    saveWorkspace,
+    scheduleWorkspaceSave,
     storageWarning,
     storedPresentations,
     onLoadError,
@@ -530,7 +531,8 @@ export default function DiagramEditor() {
     onToast: toast,
   });
 
-  usePresentationStorageHydration({
+  const failedPresentationTabs = usePresentationStorageHydration({
+    tabs,
     storedPresentations,
     onLoadError,
     isLoaded,
@@ -812,6 +814,7 @@ export default function DiagramEditor() {
 
   React.useEffect(() => {
     if (!isLoaded || !presentationStorageHydrated || !activeTabId) return;
+    if (failedPresentationTabs.has(activeTabId)) return;
     if (presentationDecks.length > 0 && activePresentationDeckId) return;
     const now = Date.now();
     const id = `deck-tab-${activeTabId}`;
@@ -828,7 +831,7 @@ export default function DiagramEditor() {
     setActivePresentationDeckId(id);
     setActivePresentationSlideId(primary.id);
     setPresentationDraftDiagram(null);
-  }, [isLoaded, presentationStorageHydrated, activeTabId, presentationDecks.length, activePresentationDeckId]);
+  }, [isLoaded, presentationStorageHydrated, failedPresentationTabs, activeTabId, presentationDecks.length, activePresentationDeckId]);
 
   /** After load, coerce legacy null active slide to primary. */
   React.useEffect(() => {
@@ -1496,22 +1499,19 @@ export default function DiagramEditor() {
   // Capture tabs and their slides together after the active tab ref has synced.
   React.useEffect(() => {
     if (!presentationStorageHydrated || !activeTabId) return;
-    const timer = setTimeout(() => {
-      const snapshot: PerTabPresentationData = {};
-      for (const { id } of tabs) {
-        const state = presentationStateByTabRef.current[id];
-        if (state?.decks.length) {
-          snapshot[id] = {
-            decks: state.decks,
-            activeDeckId: state.activeDeckId,
-            activeSlideId: state.activeSlideId ?? undefined,
-          };
-        }
+    const snapshot: PerTabPresentationData = {};
+    for (const { id } of tabs) {
+      const state = presentationStateByTabRef.current[id];
+      if (state?.decks.length) {
+        snapshot[id] = {
+          decks: state.decks,
+          activeDeckId: state.activeDeckId,
+          activeSlideId: state.activeSlideId ?? undefined,
+        };
       }
-      saveWorkspace(snapshot);
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [saveWorkspace, tabs, activeTabId, presentationStorageHydrated, presentationDecks,
+    }
+    return scheduleWorkspaceSave(snapshot);
+  }, [scheduleWorkspaceSave, tabs, activeTabId, presentationStorageHydrated, presentationDecks,
     activePresentationDeckId, activePresentationSlideId]);
 
   // When animation toggle-on-click mode is on: show animations only for selected node's chain. Nothing selected = no animations.
@@ -1547,7 +1547,6 @@ export default function DiagramEditor() {
     }
   }, [activeTabId, updateActiveTab, isClient]);
 
-  const viewStatePersistRef = useRef<{ x: number; y: number; k: number } | null>(null);
   const viewStatePersistTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const VIEW_STATE_DEBOUNCE_MS = 400;
 
@@ -1565,21 +1564,19 @@ export default function DiagramEditor() {
     }
 
     if (isPrimaryPresentationSlideActive) {
-      viewStatePersistRef.current = sanitized;
       if (viewStatePersistTimeoutRef.current) clearTimeout(viewStatePersistTimeoutRef.current);
       viewStatePersistTimeoutRef.current = setTimeout(() => {
         viewStatePersistTimeoutRef.current = null;
-        const toPersist = viewStatePersistRef.current;
-        if (!toPersist) return;
-        const vs = sanitizeViewState(toPersist);
+        const vs = sanitizeViewState(sanitized);
         if (!vs) return;
-        setDiagramData((prev) => {
-          const current = getDiagramAtStack(prev, activeDiagramStack);
-          return updateDiagramAtStack(prev, activeDiagramStack, () => ({
-            ...current,
+        // A different tab (including the tutorial) may now own the live canvas.
+        // Apply the viewport to the latest contents of the tab that was panned.
+        updateTab(activeTabId, ({ diagramData }) => ({
+          diagramData: updateDiagramAtStack(diagramData, activeDiagramStack, () => ({
+            ...getDiagramAtStack(diagramData, activeDiagramStack),
             viewState: vs,
-          }));
-        });
+          })),
+        }));
       }, VIEW_STATE_DEBOUNCE_MS);
     }
   }, [
@@ -1588,7 +1585,7 @@ export default function DiagramEditor() {
     sanitizeCanvasTransform,
     isPrimaryPresentationSlideActive,
     activeDiagramStack,
-    setDiagramData,
+    updateTab,
   ]);
 
   React.useEffect(() => {
@@ -3031,15 +3028,28 @@ export default function DiagramEditor() {
     [getTab, updateTab],
   );
 
+  const canSaveTab = (id: string) => {
+    if (presentationStorageHydrated && !failedPresentationTabs.has(id)) return true;
+    toast({
+      variant: 'destructive',
+      title: presentationStorageHydrated ? 'Could not restore slides' : 'Slides are still loading',
+      description: presentationStorageHydrated
+        ? 'Saving this tab is paused to protect its original slides. The stored copy has been kept.'
+        : 'Wait for the slides to finish loading, then try again.',
+    });
+    return false;
+  };
+  // The file picker and write can outlive the render that started a save.
+  const latestGetTab = useRef(getTab);
+  latestGetTab.current = getTab;
   const handleSave = createDiagramSaveHandler({
     activeTabId,
-    getTab,
+    canSaveTab,
+    getTab: (id) => latestGetTab.current(id),
     updateTab,
     markTabAsSaved,
     toast: toast as DiagramEditorToastFn,
-    getPresentationForTab: (tabId) => tabId === activeTabId
-      ? { masterDiagram: presentationMasterDiagram, decks: presentationDecks, activeDeckId: activePresentationDeckId }
-      : presentationStateByTabRef.current[tabId],
+    getPresentationForTab: (tabId) => presentationStateByTabRef.current[tabId],
   });
 
   const handleLoadClick = () => {
@@ -3129,29 +3139,26 @@ export default function DiagramEditor() {
     if (event.target) event.target.value = '';
   };
 
-  const parseUnknownJsonToDiagramData = React.useCallback(
-    (json: unknown) => parseDiagramJson(json),
-    []
-  );
-
-  const extractPresentationsFromDiagramJson = React.useCallback((json: unknown): {
-    decks: PresentationDeck[];
-    activeDeckId: string | null;
-  } => {
-    const base = parseDiagramJsonSync(json);
-    const extracted = extractEmbeddedPresentations(json, base);
-    return collapsePresentationDecksToOne(extracted.decks, extracted.activeDeckId);
-  }, []);
+  const checkDiagramFileSize = React.useCallback((file: File, input: HTMLInputElement) => {
+    if (/\.(mmd|mermaid)$/i.test(file.name)) return true;
+    try {
+      assertImportJsonSize(file.size);
+      return true;
+    } catch (error) {
+      input.value = '';
+      toast({ variant: 'destructive', title: 'Error Loading Diagram', description: String(error) });
+      return false;
+    }
+  }, [toast]);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
+    if (file && checkDiagramFileSize(file, event.target)) {
       const reader = new FileReader();
       reader.onload = async (e) => {
         try {
           const text = e.target?.result;
           if (typeof text !== 'string') return;
-          const ext = file.name.toLowerCase().slice(-5);
           const diagramType = detectMermaidDiagramType(text);
           const isMermaid = /\.(mmd|mermaid)$/.test(file.name.toLowerCase())
             || diagramType !== null;
@@ -3195,8 +3202,10 @@ export default function DiagramEditor() {
             completeData = mermaidData;
           } else {
             const jsonData = parseImportJsonText(text);
-            completeData = await parseUnknownJsonToDiagramData(jsonData);
-            loadedPresentations = extractPresentationsFromDiagramJson(jsonData);
+            const base = parseDiagramJsonSync(jsonData);
+            const extracted = extractEmbeddedPresentations(jsonData, base);
+            loadedPresentations = collapsePresentationDecksToOne(extracted.decks, extracted.activeDeckId);
+            completeData = await enrichDiagramResourceMetadata(base);
           }
           completeData.connections = ensureConnectionIds(completeData.connections || []);
 
@@ -3250,7 +3259,7 @@ export default function DiagramEditor() {
 
   const handleSubDiagramFileChange = React.useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file || activeDiagramStack.length === 0) return;
+    if (!file || activeDiagramStack.length === 0 || !checkDiagramFileSize(file, event.target)) return;
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
@@ -3280,7 +3289,7 @@ export default function DiagramEditor() {
           completeData = await mermaidToDiagramData(parsed);
         } else {
           const jsonData = parseImportJsonText(text);
-          completeData = await parseUnknownJsonToDiagramData(jsonData);
+          completeData = await parseDiagramJson(jsonData);
         }
         completeData.connections = ensureConnectionIds(completeData.connections || []);
         const existingIds = collectAllIdsInDiagram(diagramData);
@@ -3301,7 +3310,7 @@ export default function DiagramEditor() {
     };
     reader.readAsText(file);
     if (event.target) event.target.value = '';
-  }, [activeDiagramStack.length, diagramData, parseUnknownJsonToDiagramData, absorbDiagramUserDefinedObjects, setCurrentDiagramData, toast]);
+  }, [activeDiagramStack.length, diagramData, absorbDiagramUserDefinedObjects, setCurrentDiagramData, toast, checkDiagramFileSize]);
 
   const hasConnectionAnimationSettings = React.useCallback((connection: DiagramConnectionData) => {
     const animation = connection.animation;
@@ -3946,7 +3955,7 @@ export default function DiagramEditor() {
       if (!res.ok) {
         throw new Error(`Failed to load example: ${res.statusText}`);
       }
-      const text = await res.text();
+      const text = isMermaid ? await res.text() : await readImportJsonResponse(res);
       let diagram: DiagramData;
 
       if (isMermaid) {
@@ -3974,7 +3983,7 @@ export default function DiagramEditor() {
         diagram = mermaidData;
       } else {
         const json = parseImportJsonText(text);
-        diagram = await parseUnknownJsonToDiagramData(json);
+        diagram = await parseDiagramJson(json);
       }
 
       const exampleName = exampleId === 'example1' ? 'Example 1' : exampleId === 'example2' ? 'Example 2'
@@ -3989,7 +3998,7 @@ export default function DiagramEditor() {
       const message = error instanceof Error ? error.message : "An unknown error occurred";
       toast({ variant: 'destructive', title: 'Error Loading Example', description: `Could not load example. ${message}` });
     }
-  }, [parseUnknownJsonToDiagramData, createTab, absorbDiagramUserDefinedObjects, toast]);
+  }, [createTab, absorbDiagramUserDefinedObjects, toast]);
 
   const activeTabIdRef = React.useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
@@ -4009,13 +4018,13 @@ export default function DiagramEditor() {
         if (!res.ok) {
           throw new Error(`Failed to load tutorial example: ${res.statusText}`);
         }
-        const text = await res.text();
+        const text = await readImportJsonResponse(res);
         const json = parseImportJsonText(text);
-        const diagram = await parseUnknownJsonToDiagramData(json);
+        const diagram = await parseDiagramJson(json);
         absorbDiagramUserDefinedObjects(diagram, { notify: true });
         const serialized = JSON.stringify(diagram);
         const tabId = tabsRef.current.find(
-          (t) => t.isTutorialTab === true || t.name === TUTORIAL_TAB_NAME
+          (t) => t.isTutorialTab === true
         )?.id;
         if (!tabId) return;
 
@@ -4030,20 +4039,22 @@ export default function DiagramEditor() {
         });
         setHistoryRef(tabId, { history: [serialized], index: 0 });
         switchTab(tabId);
-        window.setTimeout(() => editorRef.current?.fitToView(), 150);
+        window.setTimeout(() => {
+          if (activeTabIdRef.current === tabId) editorRef.current?.fitToView();
+        }, 150);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
         toast({ variant: 'destructive', title: 'Tutorial example failed', description: message });
       }
     },
-    [isLoaded, parseUnknownJsonToDiagramData, absorbDiagramUserDefinedObjects, setHistoryRef, updateTab, toast, ensureTutorialTab, switchTab]
+    [isLoaded, absorbDiagramUserDefinedObjects, setHistoryRef, updateTab, toast, ensureTutorialTab, switchTab]
   );
 
   /** Mutate the dedicated tutorial tab's diagram (not necessarily the active tab). */
   const updateTutorialDiagramData = React.useCallback(
     (updater: (prev: DiagramData) => DiagramData) => {
       const tabId = tabsRef.current.find(
-        (t) => t.isTutorialTab === true || t.name === TUTORIAL_TAB_NAME
+        (t) => t.isTutorialTab === true
       )?.id;
       if (!tabId) return;
       const tab = getTab(tabId);
@@ -4060,7 +4071,7 @@ export default function DiagramEditor() {
 
   const handleTutorialFinish = React.useCallback(() => {
     const list = tabsRef.current;
-    const tutorialId = list.find((t) => t.isTutorialTab === true || t.name === TUTORIAL_TAB_NAME)?.id;
+    const tutorialId = list.find((t) => t.isTutorialTab === true)?.id;
     if (!tutorialId) return;
     if (list.filter((t) => !t.isTutorialTab).length === 0) {
       flushSync(() => {
@@ -4136,16 +4147,16 @@ export default function DiagramEditor() {
     const tab = tabs.find(t => t.id === tabId);
     if (!tab) return;
 
-    if (tab.isTutorialTab === true || tab.name === TUTORIAL_TAB_NAME) {
+    if (tab.isTutorialTab === true) {
       await closeTab(tabId, true);
       return;
     }
 
-    // Check for unsaved changes
-    const currentDataHash = JSON.stringify(activeTab?.diagramData);
-    const hasUnsavedChanges = tab.isModified;
-
-    if (hasUnsavedChanges) {
+    if (!presentationStorageHydrated) {
+      canSaveTab(tabId);
+      return;
+    }
+    if (tab.isModified || failedPresentationTabs.has(tabId)) {
       setPendingCloseTabId(tabId);
       setCloseTabDialogOpen(true);
     } else {

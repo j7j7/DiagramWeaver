@@ -18,6 +18,40 @@ export interface StoredWorkspace {
 
 export class WorkspaceConflict extends Error {}
 
+// A page can disappear before the asynchronous IndexedDB transaction starts.
+// This small, per-window recovery copy is only eligible against its original revision.
+const RECOVERY_KEY = 'dw:pending-workspace';
+
+export function loadPendingWorkspace(revision: number): StoredWorkspace | null {
+  try {
+    const value = sessionStorage.getItem(RECOVERY_KEY);
+    if (!value) return null;
+    const pending = validateWorkspace(JSON.parse(value));
+    if (pending.revision === revision) return pending;
+    clearPendingWorkspace();
+  } catch {
+    // Unavailable session storage must never prevent a normal workspace read.
+  }
+  return null;
+}
+
+export function savePendingWorkspace(payload: StoredWorkspace): boolean {
+  try {
+    sessionStorage.setItem(RECOVERY_KEY, JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPendingWorkspace(): void {
+  try {
+    sessionStorage.removeItem(RECOVERY_KEY);
+  } catch {
+    // The durable workspace has already committed.
+  }
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);

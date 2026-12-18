@@ -21,6 +21,27 @@ export interface RawDiagramData {
   [k: string]: unknown;
 }
 
+/** Check the container before legacy defaults can turn malformed values into empty arrays. */
+export function assertDiagramImportShape(value: unknown): asserts value is RawDiagramData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid diagram format: expected an object');
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of ['nodes', 'connections', 'zones', 'groupings']) {
+    if (raw[key] !== undefined && !Array.isArray(raw[key])) {
+      throw new Error(`Invalid diagram format: ${key} must be an array`);
+    }
+  }
+  if (Array.isArray(raw.zones)) {
+    for (const zone of raw.zones) {
+      if (!zone || typeof zone !== 'object' || Array.isArray(zone) ||
+          (zone.children !== undefined && !Array.isArray(zone.children))) {
+        throw new Error('Invalid diagram format: invalid zone or zone children');
+      }
+    }
+  }
+}
+
 /**
  * Flatten diagram data: if zones exist, extract all nodes with computed absolute positions
  * and discard zones. Connections/groupings referencing zone IDs are filtered out.
