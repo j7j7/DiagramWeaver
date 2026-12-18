@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-08-20",
-  "count": 2433,
+  "generatedAt": "2026-12-18",
+  "count": 2434,
   "types": [
     [
       "alibabacloud.analytics.dataworks",
@@ -14357,6 +14357,14 @@
     [
       "generic.object.circle",
       "Circle",
+      "generic",
+      "object",
+      "shape",
+      1
+    ],
+    [
+      "generic.object.ring",
+      "Ring",
       "generic",
       "object",
       "shape",

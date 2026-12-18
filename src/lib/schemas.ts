@@ -523,6 +523,10 @@ function normalizeChartField(chart: unknown): unknown {
 
 // Timeline entry (`generic.object.timeline` cards)
 export const TimelineEntryDataSchema = z.object({
+  title: z.string().optional(),
+  year: z.string().optional(),
+  progress: z.number().min(0).max(100).optional(),
+  icon: z.string().optional(),
   id: z.string(),
   t: z.number().optional(),
   label: z.string().optional(),
@@ -805,6 +809,7 @@ export const DiagramNodeDataSchema = z.object({
     dividerLineWidth: z.number().optional(),
   }).optional(),
   compositeBodyShape: DiagramCompositeBodyShapeSchema.optional(),
+  timelineVariant: z.enum(['milestone', 'progression', 'roadmap']).optional(),
   timelineEntries: z.array(TimelineEntryDataSchema).optional(),
   timelineDistribution: z.enum(['even', 'manual']).optional(),
   timelineCardSide: z.enum(['above', 'below', 'alternate']).optional(),

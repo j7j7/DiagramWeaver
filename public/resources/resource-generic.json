@@ -1,7 +1,7 @@
 {
   "name": "Generic",
   "icon": "generic.png",
-  "totalResources": 66,
+  "totalResources": 91,
   "categories": {
     "text": {
       "name": "Text",
@@ -76,6 +76,21 @@
         {
           "name": "Timeline",
           "file": "timeline.svg",
+          "type": "shape"
+        },
+        {
+          "name": "Milestone timeline",
+          "file": "milestone-timeline.png",
+          "type": "shape"
+        },
+        {
+          "name": "Progression timeline",
+          "file": "progression-timeline.png",
+          "type": "shape"
+        },
+        {
+          "name": "Roadmap timeline",
+          "file": "roadmap-timeline.png",
           "type": "shape"
         },
         {

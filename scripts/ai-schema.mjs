@@ -25,6 +25,8 @@ function paletteType(provider, category, name) {
     return "generic.object.text-box-heading";
   }
   if (provider === "generic" && category === "object") {
+    // Timeline palette presets share one saved type.
+    if (["milestone-timeline", "progression-timeline", "roadmap-timeline"].includes(slug)) return "generic.object.timeline";
     const charts = {
       "pie-chart": "generic.chart.pie",
       "bar-chart": "generic.chart.bar",

@@ -115,6 +115,8 @@ import { LineVertexHandles } from "./line-endpoint-handles";
 import { getConnectorLineVertices, isConnectorLineGeometryClosed, connectorLinePointBounds, type LinePathStyle } from "@/lib/line-curve-path";
 import {
   computeTimelineOuterBounds,
+  timelinePresentationSignature,
+  timelineCardBounds,
   layoutTimelineEntriesAbs,
   timelineDragSolveFromDiagramPoint,
   timelineEntriesMaterializedRatios,
@@ -122,6 +124,8 @@ import {
   resolveEntryCardSide,
   type TimelineSlideRemovedCardPayload,
 } from "@/lib/timeline-layout";
+import { TimelineCard } from "./shapes/timeline-card";
+import { TimelineMarkerDialog } from "@/components/editor/timeline-marker-dialog";
 import { buildSyntheticTimelineEntryCardNode } from "@/lib/timeline-styling";
 import { normalizeCompositeBodyShapeKind } from "@/lib/shape-type-swap";
 import { isTimelineBarNodeType, timelineBarMemoPayload } from "@/lib/timeline-bar";
@@ -529,25 +533,7 @@ function areDiagramNodePropsEqual(prev: DiagramNodeProps, next: DiagramNodeProps
     if (pLine.lineSmoothJoints !== nLine.lineSmoothJoints) return false;
     if (JSON.stringify(pLine.lineControlPoints ?? []) !== JSON.stringify(nLine.lineControlPoints ?? [])) return false;
     if (isTimelineNodeType(p.type) || isTimelineNodeType(n.type)) {
-      const tlSig = (x: DiagramNodeData) =>
-        JSON.stringify([
-          (x as any).timelineEntries,
-          (x as any).timelineDistribution,
-          (x as any).timelineCardSide,
-          (x as any).timelineSections,
-          (x as any).timelineCardW,
-          (x as any).timelineCardH,
-          (x as any).timelineCornerRadius,
-          (x as any).timelineOffsetPx,
-          (x as any).timelineCardFillMode,
-          (x as any).timelineHueStepDeg,
-          (x as any).timelineConnectorWidth,
-          (x as any).timelineDotRadius,
-          (x as any).compositeBodyShape,
-          (x as any).startCap,
-          (x as any).endCap,
-        ]);
-      if (tlSig(p) !== tlSig(n)) return false;
+      if (timelinePresentationSignature(p) !== timelinePresentationSignature(n)) return false;
     }
     if (isMindmapNodeType(p.type) || isMindmapNodeType(n.type)) {
       const mmSig = (x: DiagramNodeData) =>
@@ -725,6 +711,9 @@ function DiagramNodeInner({
   const [editRuns, setEditRuns] = useState<RichTextRun[]>([]);
   const [editTagText, setEditTagText] = useState(node.tag || '');
   const [isEditingTimelineEntryLabel, setIsEditingTimelineEntryLabel] = useState(false);
+  const [markerId, setMarkerId] = useState<string | null>(null);
+  const marker = markerId ? node.timelineEntries?.find((entry) => entry.id === markerId) : undefined;
+  const editMarker = !isReadOnly && !node.locked && onUpdate ? setMarkerId : undefined;
   const [timelineEditEntryId, setTimelineEditEntryId] = useState<string | null>(null);
   const [isEditingCardElement, setIsEditingCardElement] = useState(false);
   const [cardEditElementId, setCardEditElementId] = useState<string | null>(null);
@@ -2212,6 +2201,7 @@ function DiagramNodeInner({
                 }
               : undefined
           }
+          onEditMarker={editMarker}
           onSpinePointerDown={() => onTimelineEntrySelect?.(null)}
           slideColorTransition={timelineShapeSlidePaintTransition}
         />
@@ -3520,21 +3510,14 @@ function DiagramNodeInner({
     } as DiagramNodeData;
   }, [timelineNodeForEditLayout, timelineCardResizeLive]);
 
-  const timelineCardHueRankByEntryId = useMemo(() => {
+  const timelineCardsById = useMemo(() => {
     if (!isTimelineNode) return null;
-    const layouts = layoutTimelineEntriesAbs(
-      timelineNodeWithLiveCardDims,
-      timelineLayoutSynthForEdit as {
-        __localStartPos?: { x: number; y: number };
-        __localEndPos?: { x: number; y: number };
-        __localControlPoints?: { x: number; y: number }[];
-      },
-    );
-    const map = new Map<string, number>();
-    [...layouts]
-      .sort((a, b) => (a.ratio !== b.ratio ? a.ratio - b.ratio : a.entryIndex - b.entryIndex))
-      .forEach((L, rank) => map.set(L.entryId, rank));
-    return map;
+    const layouts = layoutTimelineEntriesAbs(timelineNodeWithLiveCardDims, timelineLayoutSynthForEdit);
+    layouts.sort((a, b) => a.ratio - b.ratio || a.entryIndex - b.entryIndex);
+    return new Map(layouts.map((layout, hueRank) => [
+      layout.entryId,
+      { ...timelineCardBounds(timelineNodeWithLiveCardDims, layout), hueRank },
+    ]));
   }, [isTimelineNode, timelineNodeWithLiveCardDims, timelineLayoutSynthForEdit]);
 
   const handleTimelineEntryResizeStart = useCallback(
@@ -4598,28 +4581,8 @@ function DiagramNodeInner({
                             ),
                           }}
                         >
-                          <MindmapNodeShape
-                            node={syntheticNode}
-                            allMindmapNodes={diagramNodesForMindmap ?? []}
-                            tag=""
-                            tagPosition="top-left"
-                            isEditingTag={false}
-                            editTagText=""
-                            onTagTextChange={() => {}}
-                            onTagSubmit={() => {}}
-                            onTagKeyDown={() => {}}
-                            onTagDoubleClick={() => {}}
-                            label={entryPlain}
-                            isEditingLabel={false}
-                            editRuns={[]}
-                            onRichLabelSubmit={() => {}}
-                            onVerticalAlignChange={
-                              onUpdate
-                                ? (pos) => onUpdate({ ...node, textVerticalPosition: pos })
-                                : undefined
-                            }
-                            onLabelKeyDown={() => {}}
-                            onLabelDoubleClick={() => {}}
+                          <TimelineCard node={syntheticNode} entry={ghost.entry} label={entryPlain}
+                            allMindmapNodes={diagramNodesForMindmap}
                             slideColorTransition={timelineShapeSlidePaintTransition}
                           />
                         </div>
@@ -4627,23 +4590,12 @@ function DiagramNodeInner({
                     })}
                   {isTimelineNode &&
                     (node.timelineEntries ?? []).map((entry, entryIndex) => {
-                      const b = timelineEntryOverlayBoundsRelativeToNodeContainer(
-                        timelineNodeWithLiveCardDims,
-                        entry.id,
-                        timelineLayoutSynthForEdit as {
-                          __localStartPos?: { x: number; y: number };
-                          __localEndPos?: { x: number; y: number };
-                          __localControlPoints?: { x: number; y: number }[];
-                        },
-                      );
+                      const b = timelineCardsById?.get(entry.id);
                       if (!b) return null;
-                      const hueRank =
-                        timelineCardHueRankByEntryId?.get(entry.id) ??
-                        Math.max(0, (node.timelineEntries ?? []).findIndex((x) => x.id === entry.id));
                       const syntheticNode = buildSyntheticTimelineEntryCardNode(
                         timelineNodeWithLiveCardDims,
                         entry,
-                        hueRank,
+                        b.hueRank,
                         b.width,
                         b.height,
                       );
@@ -4708,28 +4660,11 @@ function DiagramNodeInner({
                               : undefined
                           }
                         >
-                          <MindmapNodeShape
-                            node={syntheticNode}
-                            allMindmapNodes={diagramNodesForMindmap ?? []}
-                            tag=""
-                            tagPosition="top-left"
-                            isEditingTag={false}
-                            editTagText=""
-                            onTagTextChange={() => {}}
-                            onTagSubmit={() => {}}
-                            onTagKeyDown={() => {}}
-                            onTagDoubleClick={() => {}}
-                            label={entryPlain}
-                            isEditingLabel={false}
-                            editRuns={[]}
-                            onRichLabelSubmit={() => {}}
-                            onVerticalAlignChange={
-                              onUpdate
-                                ? (pos) => onUpdate({ ...node, textVerticalPosition: pos })
-                                : undefined
-                            }
-                            onLabelKeyDown={() => {}}
-                            onLabelDoubleClick={(e) => handleTimelineEntryDoubleClick(e, entry.id)}
+                          <TimelineCard node={syntheticNode} entry={entry} label={entryPlain}
+                            allMindmapNodes={diagramNodesForMindmap}
+                            onEditMarker={editMarker}
+                            onEditLabel={editMarker ? (e) => handleTimelineEntryDoubleClick(e, entry.id) : undefined}
+                            onVerticalAlignChange={onUpdate ? (pos) => onUpdate({ ...node, textVerticalPosition: pos }) : undefined}
                             slideColorTransition={timelineShapeSlidePaintTransition}
                           />
                         </div>
@@ -4753,6 +4688,7 @@ function DiagramNodeInner({
                           key={timelineEditEntryId ?? "tl-edit"}
                           node={node}
                           runs={timelineEntryEditRuns}
+                          submitOnOutsidePointerDown
                           onVerticalAlignChange={
                             onUpdate ? (pos) => onUpdate({ ...node, textVerticalPosition: pos }) : undefined
                           }
@@ -4783,6 +4719,16 @@ function DiagramNodeInner({
           </PopoverContent>
         )}
        </Popover>
+
+       {marker && node.timelineVariant && editMarker && onUpdate && (
+         <TimelineMarkerDialog entry={marker} variant={node.timelineVariant} onClose={() => setMarkerId(null)}
+           onSave={(patch) => {
+             onUpdate({ ...node, timelineEntries: node.timelineEntries?.map((e) =>
+               e.id === marker.id ? { ...e, ...patch } : e) });
+             setMarkerId(null);
+           }}
+         />
+       )}
 
        {/* Resize handles - textbox, text, shapes, or icon nodes (label width); timeline uses per-card handles only */}
         {showSelectionAffordances && (isResizing || isSelected || isMultiSelected) &&
@@ -4819,15 +4765,7 @@ function DiagramNodeInner({
           timelineSelectedEntryIds &&
           timelineSelectedEntryIds.size > 0 &&
           Array.from(timelineSelectedEntryIds).map((entryId) => {
-            const b = timelineEntryOverlayBoundsRelativeToNodeContainer(
-              timelineNodeWithLiveCardDims,
-              entryId,
-              timelineLayoutSynthForEdit as {
-                __localStartPos?: { x: number; y: number };
-                __localEndPos?: { x: number; y: number };
-                __localControlPoints?: { x: number; y: number }[];
-              },
-            );
+            const b = timelineCardsById?.get(entryId);
             if (!b) return null;
             const activeCardResize = timelineCardResizeLive?.entryId === entryId;
             return (

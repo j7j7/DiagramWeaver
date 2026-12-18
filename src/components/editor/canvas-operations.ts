@@ -28,6 +28,7 @@ import {
 } from "@/lib/utils";
 import { isVectorPathNodeType, scaleVectorPathRings } from "@/lib/vector-path-utils";
 import { TIMELINE_DEFAULT_SPINE_LENGTH_PX, TIMELINE_NODE_TYPE } from "@/lib/timeline-layout";
+import { timelinePaletteVariant, timelinePresetProps } from "@/lib/timeline-presets";
 import { defaultPalettePyramidNodeProps } from "@/lib/pyramid";
 import { defaultPaletteTimelineBarNodeProps } from "@/lib/timeline-bar";
 import { defaultPaletteSegmentedRectangleNodeProps } from "@/lib/segmented-rectangle";
@@ -111,7 +112,9 @@ export function useCanvasOperations({
       let newItemId: string;
 
       // Use originalType if available (for shape preservation), otherwise use type
-      const itemType = item.originalType || item.type || '';
+      const resourceType = item.originalType || item.type || '';
+      const timelineVariant = timelinePaletteVariant(resourceType);
+      const itemType = timelineVariant ? TIMELINE_NODE_TYPE : resourceType;
       const itemLabel = item.label || '';
       
       // Check if this is a scratchpad item that already exists on canvas
@@ -224,6 +227,7 @@ export function useCanvasOperations({
           itemType !== "generic.chart.loop" &&
           itemType !== "generic.chart.arrow" &&
           !isFromScratchPad &&
+          !timelineVariant &&
           !borderTemplateId;
         const randomBuiltInTheme = shouldApplyShapeTheme ? pickRandomBuiltInTheme() : null;
         // For resource items from the sidebar, use type from drag item
@@ -343,7 +347,7 @@ export function useCanvasOperations({
             lineThickness: 2.5,
             lineColor: '#6b7280',
           }),
-          ...(itemType === TIMELINE_NODE_TYPE && !isFromScratchPad && {
+          ...(itemType === TIMELINE_NODE_TYPE && !timelineVariant && !isFromScratchPad && {
             startPos: { x: position.x, y: position.y },
             endPos: { x: position.x + TIMELINE_DEFAULT_SPINE_LENGTH_PX, y: position.y },
             x: position.x,
@@ -360,6 +364,9 @@ export function useCanvasOperations({
               { id: `${newNodeId}-te2`, label: 'Step 3' },
             ],
           }),
+          ...(timelineVariant && timelinePresetProps(timelineVariant, newNodeId, {
+            x: snapToGrid(position.x), y: snapToGrid(position.y),
+          })),
           ...(itemType === MINDMAP_NODE_TYPE && !isFromScratchPad && {
             mindmapFillMode: 'theme-hues' as const,
             mindmapHueStepDeg: 14,
@@ -477,7 +484,7 @@ export function useCanvasOperations({
       
       // Flat diagram: all nodes at top level
       const addedItemForPos = newNodes.find(n => n.id === newItemId);
-      if (addedItemForPos) {
+      if (addedItemForPos && !timelineVariant) {
         (addedItemForPos as any).x = snapToGrid(position.x);
         (addedItemForPos as any).y = snapToGrid(position.y);
       }

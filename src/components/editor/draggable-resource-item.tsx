@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Card, CardContent } from '../ui/card';
 import { Tooltip, TooltipTrigger, TooltipContent } from '../ui/tooltip';
+import { timelinePaletteVariant } from '@/lib/timeline-presets';
 import { buildResourceIconPath } from '@/lib/resource-mapping';
 import { ResourceIcon } from '@/components/diagram/resource-icon';
 import { usePalettePointerDrag } from '@/hooks/use-palette-pointer-drag';
@@ -124,7 +125,7 @@ function DraggableResourceItemInner({ resource, provider, category, icon, onClic
   const isMindmapPalette =
     provider === 'generic' && category === 'object' && derivedPaletteSlug === 'mind-map-node';
 
-  const innerIconClass = `pointer-events-none select-none flex items-center justify-center text-muted-foreground ${invertInDarkMode && !isTextBoxHeadingResource ? 'dark:[&_img]:invert' : ''}`;
+  const innerIconClass = `pointer-events-none select-none flex items-center justify-center text-muted-foreground ${invertInDarkMode && !isTextBoxHeadingResource && !timelinePaletteVariant(item.type) ? 'dark:[&_img]:invert' : ''}`;
   const paletteImgProps = {
     draggable: false as const,
     onDragStart: (e: React.DragEvent) => {

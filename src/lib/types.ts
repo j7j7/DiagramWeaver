@@ -803,6 +803,8 @@ export interface DiagramNodeData {
 
   /** `generic.object.timeline`: one rounded card along the spine (see timeline-layout.ts). */
   timelineEntries?: TimelineEntryData[];
+  /** Omit for the original dot-and-card timeline. */
+  timelineVariant?: 'milestone' | 'progression' | 'roadmap';
   /** Even spacing uses `(i+1)/(n+1)` along arc length; manual keeps per-entry `t`. */
   timelineDistribution?: 'even' | 'manual';
   timelineCardSide?: 'above' | 'below' | 'alternate';
@@ -911,6 +913,11 @@ export interface TimelineBarSectionData {
 
 /** Timeline card row — optional visual overrides inherit from the parent timeline node when omitted. */
 export interface TimelineEntryData {
+  /** Optional heading and marker details. The description uses label / richLabel. */
+  title?: string;
+  year?: string;
+  progress?: number;
+  icon?: string;
   id: string;
   /** Arc-length ratio along spine when `timelineDistribution` is `manual`. */
   t?: number;

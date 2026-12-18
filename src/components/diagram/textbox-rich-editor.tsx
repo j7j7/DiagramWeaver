@@ -51,6 +51,8 @@ interface TextboxRichEditorProps {
   onSubmit: (plainText: string, runs: RichTextRun[]) => void;
   onKeyDown: (e: React.KeyboardEvent) => void;
   onDoubleClick?: (e: React.MouseEvent) => void;
+  /** Commit before canvas deselection can unmount a timeline card editor. */
+  submitOnOutsidePointerDown?: boolean;
   /** Callback when content height changes during edit - for auto-resize. Receives required node height. */
   onHeightChange?: (height: number) => void;
   /** Callback when vertical alignment changes (top/middle/bottom). Updates node textVerticalPosition. */
@@ -80,6 +82,7 @@ export function TextboxRichEditor({
   onSubmit,
   onKeyDown,
   onHeightChange,
+  submitOnOutsidePointerDown,
   onVerticalAlignChange,
   toolbarCounterRotationDeg,
   toolbarPortalHost,
@@ -228,6 +231,15 @@ export function TextboxRichEditor({
       flushEditorToSubmit();
     };
   }, [flushEditorToSubmit]);
+
+  useEffect(() => {
+    if (!submitOnOutsidePointerDown) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!isWithinEditorChrome(event.target as Node)) flushEditorToSubmit();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [submitOnOutsidePointerDown, isWithinEditorChrome, flushEditorToSubmit]);
 
   const measureAndReportHeight = useCallback(() => {
     const el = editorRef.current;
@@ -563,7 +575,7 @@ export function TextboxRichEditor({
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
-            handleBlur();
+            flushEditorToSubmit();
             return;
           }
           onKeyDown(e);

@@ -158,6 +158,7 @@ function stripConnectorAndTimelineFields(n: DiagramNodeData): void {
   delete n.lineColorStyle;
   delete n.lineColors;
   delete n.lineGradientAngle;
+  delete n.timelineVariant;
   delete n.timelineEntries;
   delete n.timelineDistribution;
   delete n.timelineCardSide;

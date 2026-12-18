@@ -6,6 +6,7 @@ import { connectionStrokeDashFromLineType } from "@/lib/utils";
 import {
   connectorLinePathD,
   curveBoundsExpanded,
+  flattenConnectorStroke,
   getConnectorLineVertices,
   isConnectorLineGeometryClosed,
   linePathTangentAtEnd,
@@ -20,6 +21,7 @@ import {
   sideMultiplier,
   unitNormalAtRatio,
 } from "@/lib/timeline-layout";
+import { RoadmapTrack, TimelineMarker, timelineMarkerColor } from "./timeline-markers";
 import { renderConnectorLineCapSvg } from "@/components/diagram/shapes/line";
 
 function diagramCoordsFromTimelineSvgClick(
@@ -55,6 +57,7 @@ export interface TimelineShapeProps {
   onContextMenu?: (e: React.MouseEvent, node: DiagramNodeData) => void;
   /** Editor: spine right-click with arc ratio for “add card” insert position */
   onTimelineSpineContextMenu?: (e: React.MouseEvent, arcRatio: number) => void;
+  onEditMarker?: (id: string) => void;
   onSpinePointerDown?: (e: React.PointerEvent) => void;
   slideColorTransition?: string;
 }
@@ -65,6 +68,7 @@ export function TimelineShape({
   onClick,
   onContextMenu,
   onTimelineSpineContextMenu,
+  onEditMarker,
   onSpinePointerDown,
   slideColorTransition,
 }: TimelineShapeProps) {
@@ -106,7 +110,15 @@ export function TimelineShape({
   const nodeX = node.x ?? curveBoundsExpanded(vertices, 20, linePathStyle, lineSmoothJoints).minX;
   const nodeY = node.y ?? curveBoundsExpanded(vertices, 20, linePathStyle, lineSmoothJoints).minY;
 
-  const layouts = layoutTimelineEntriesAbs(node as DiagramNodeData, node as any);
+  const layouts = layoutTimelineEntriesAbs(node);
+  const road = node.timelineVariant === "roadmap"
+    ? flattenConnectorStroke(vertices, linePathStyle, lineSmoothJoints) : null;
+  const stations = node.timelineVariant
+    ? [...layouts].sort((a, b) => a.ratio - b.ratio).map((layout, rank) => {
+        const entry = node.timelineEntries![layout.entryIndex];
+        return { layout, entry, ratio: layout.ratio, color: timelineMarkerColor(node, entry, rank) };
+      })
+    : null;
   const sections = Math.max(0, Math.floor(node.timelineSections ?? 0));
 
   const expanded = curveBoundsExpanded(
@@ -154,7 +166,7 @@ export function TimelineShape({
         width={svgWidth}
         height={svgHeight}
         viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-        style={{ overflow: "visible", pointerEvents: "auto" }}
+        style={{ overflow: "visible", pointerEvents: node.timelineVariant ? "none" : "auto" }}
       >
         <g transform={`translate(${-(nodeX + svgMinX)}, ${-(nodeY + svgMinY)})`}>
           {lineGradientDefs}
@@ -162,7 +174,7 @@ export function TimelineShape({
             d={pathD}
             fill="none"
             stroke="transparent"
-            strokeWidth={Math.max(22, actualStrokeWidth * 4)}
+            strokeWidth={Math.max(22, node.timelineVariant ? actualStrokeWidth + 6 : actualStrokeWidth * 4)}
             strokeLinecap="round"
             strokeLinejoin="round"
             style={{ pointerEvents: "stroke", cursor: onClick ? "pointer" : undefined }}
@@ -201,7 +213,7 @@ export function TimelineShape({
             strokeLinecap={dash.strokeLinecap ?? "round"}
             strokeLinejoin="round"
             strokeDasharray={dash.strokeDasharray}
-            vectorEffect="non-scaling-stroke"
+            vectorEffect={node.timelineVariant ? undefined : "non-scaling-stroke"}
             className="pointer-events-none"
             style={slideColorTransition !== undefined ? { transition: slideColorTransition } : undefined}
           />
@@ -232,7 +244,15 @@ export function TimelineShape({
               );
             })}
 
-          {layouts.map((L) => {
+          {road && stations && (
+            <RoadmapTrack path={pathD} width={actualStrokeWidth} stations={stations}
+              start={startPos} end={endPos} base={lineBodyPaint}
+              markerRadius={dotR} pointAt={(ratio) => pointAtLengthRatio(road, ratio)} />
+          )}
+          {stations ? stations.map(({ layout, entry, color }) => (
+            <TimelineMarker key={entry.id} node={node} entry={entry} layout={layout} color={color}
+              radius={dotR} connectorWidth={connectorW} onEdit={onEditMarker} />
+          )) : layouts.map((L) => {
             const mult = sideMultiplier(L.side);
             const { nx, ny } = unitNormalAtRatio(vertices, L.ratio, linePathStyle, lineSmoothJoints);
             const offsetPxSpine = node.timelineOffsetPx ?? 44;

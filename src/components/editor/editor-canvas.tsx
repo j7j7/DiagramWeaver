@@ -152,6 +152,7 @@ import type { CardIconRef } from "@/lib/card-types";
 import {
   applyTimelineEntriesSpacedEndpoints,
   insertTimelineEntryNearArcRatio,
+  newTimelineEntry,
   lastTimelineEntryIdOnNodeFromOrderedKeys,
   parseTimelineEntryKey,
 } from "@/lib/timeline-layout";
@@ -4854,7 +4855,6 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                         return insertTimelineEntryNearArcRatio(n, spineR);
                       }
                       const entries = [...(n.timelineEntries ?? [])];
-                      const newId = `${n.id}-te-${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
                       const manual = n.timelineDistribution === "manual";
                       let t: number | undefined;
                       if (manual) {
@@ -4862,11 +4862,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                         const maxT = ratios.length ? Math.max(...ratios) : 0;
                         t = Math.min(0.98, maxT + 0.08);
                       }
-                      entries.push({
-                        id: newId,
-                        label: `Step ${entries.length + 1}`,
-                        ...(manual && t !== undefined ? { t } : {}),
-                      });
+                      entries.push(newTimelineEntry(n, t));
                       return { ...n, timelineEntries: entries };
                     }),
                   }));

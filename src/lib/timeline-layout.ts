@@ -52,6 +52,7 @@ export function timelinePresentationSignature(node: DiagramNodeData): string | n
   if (!isTimelineNodeType(node.type)) return null;
   const x = node as DiagramNodeData & Record<string, unknown>;
   return JSON.stringify([
+    x.timelineVariant,
     x.timelineEntries,
     x.timelineDistribution,
     x.timelineCardSide,
@@ -120,6 +121,24 @@ export function timelineEntriesMaterializedRatios(node: DiagramNodeData): Timeli
 
 const CARD_TAIL_GAP = 2;
 
+/** Pair alternating milestone cards in columns while keeping their markers evenly spaced. */
+function milestoneColumnOffset(node: DiagramNodeData, index: number, verts: { x: number; y: number }[]) {
+  if (node.timelineVariant !== "milestone" || node.timelineCardSide !== "alternate" ||
+      verts.length !== 2 || verts[0].y !== verts[1].y) return 0;
+  const entries = node.timelineEntries ?? [];
+  if (entries.length === 1) return 0;
+  const width = entries[index]?.width ?? node.timelineCardW ?? 112;
+  const halfStep = (verts[1].x - verts[0].x) / (2 * (entries.length + 1));
+  return (index % 2 ? -1 : 1) * Math.sign(halfStep) * Math.min(Math.abs(halfStep), width * 0.32);
+}
+
+/** Project the upright card onto the normal so captions clear markers on bends. */
+function cardDepth(node: DiagramNodeData, entry: TimelineEntryData | undefined, nx: number, ny: number) {
+  const w = entry?.width ?? node.timelineCardW ?? 112;
+  const h = entry?.height ?? node.timelineCardH ?? 52;
+  return (node.timelineVariant ? Math.abs(nx) * w + Math.abs(ny) * h : h) / 2 + CARD_TAIL_GAP;
+}
+
 /**
  * Map pointer position → spine ratio `t`, perpendicular offset, and which side of the spine (above vs below).
  * Diagram coordinates are snapped to the canvas grid (10px, same step as `snapToGrid`) before projection.
@@ -135,7 +154,7 @@ export function timelineDragSolveFromDiagramPoint(
   lineSmoothJoints?: boolean,
   preferSide?: TimelineCardSideResolved,
 ): { t: number; cardNormalOffsetPx: number; cardSide: TimelineCardSideResolved } {
-  const gx = snapTimelineToGrid(px);
+  const gx = snapTimelineToGrid(px - milestoneColumnOffset(node, entryIndex, verts));
   const gy = snapTimelineToGrid(py);
   const tRaw = projectDiagramPointToTimelineStrokeRatio(gx, gy, verts, linePathStyle, lineSmoothJoints);
   const t = Math.max(0, Math.min(1, tRaw));
@@ -144,14 +163,12 @@ export function timelineDragSolveFromDiagramPoint(
   const prefer =
     preferSide ?? resolveEntryCardSide(node, entry, entryIndex);
   const offsetPx = node.timelineOffsetPx ?? 44;
-  const defaultH = node.timelineCardH ?? 52;
   const dotR = node.timelineDotRadius ?? 5;
-  const ch = entry?.height ?? defaultH;
   const baseArm = dotR + offsetPx * 0.45;
-  const depthToCardCenter = ch / 2 + CARD_TAIL_GAP;
   const anchor = pointAtLengthRatio(verts, t, linePathStyle, lineSmoothJoints);
   const { nx, ny } = unitNormalAtRatio(verts, t, linePathStyle, lineSmoothJoints);
 
+  const depthToCardCenter = cardDepth(node, entry, nx, ny);
   const Wx = gx - anchor.x;
   const Wy = gy - anchor.y;
   /** Positive scalar ⇒ pointer on the "+N" side, which we map to **below** (matches `sideMultiplier('below') === 1`). */
@@ -177,19 +194,26 @@ export function timelineDragSolveFromDiagramPoint(
   return { t, cardNormalOffsetPx, cardSide };
 }
 
+/** Both the card menu and insertion on the spine use the same defaults. */
+export function newTimelineEntry(node: DiagramNodeData, t?: number): TimelineEntryData {
+  const entries = node.timelineEntries ?? [];
+  const step = `Step ${entries.length + 1}`;
+  const id = `${node.id}-te-${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+  const entry = { id, ...(t !== undefined ? { t } : {}) };
+  if (!node.timelineVariant) return { ...entry, label: step };
+  const lastYear = Number(entries.at(-1)?.year);
+  return {
+    ...entry, title: step, label: "Describe this milestone", borderColor: "#397ed7",
+    ...(node.timelineVariant !== "progression" && { year: lastYear ? String(lastYear + 1) : "" }),
+    ...(node.timelineVariant === "milestone" ? { progress: 0 } : { icon: "Flag" }),
+  };
+}
+
 /** Insert a row at the index implied by `arcRatio` (0–1 along spine). Freezes current positions as explicit `t`, switches to `manual`. */
 export function insertTimelineEntryNearArcRatio(node: DiagramNodeData, arcRatio: number): DiagramNodeData {
   const entries = [...(node.timelineEntries ?? [])];
   const n = entries.length;
   const clickR = Math.max(0, Math.min(1, arcRatio));
-  if (n === 0) {
-    const newId = `${node.id}-te-${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
-    return {
-      ...node,
-      timelineDistribution: "manual",
-      timelineEntries: [{ id: newId, label: "Step 1", t: clickR }],
-    };
-  }
   const ratios = timelineEffectiveRatios(node);
   let insertIdx = n;
   for (let i = 0; i < ratios.length; i++) {
@@ -198,16 +222,11 @@ export function insertTimelineEntryNearArcRatio(node: DiagramNodeData, arcRatio:
       break;
     }
   }
-  const newId = `${node.id}-te-${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
   const nextEntries: TimelineEntryData[] = entries.map((e, i) => ({
     ...e,
     t: ratios[i],
   }));
-  nextEntries.splice(insertIdx, 0, {
-    id: newId,
-    label: `Step ${n + 1}`,
-    t: clickR,
-  });
+  nextEntries.splice(insertIdx, 0, newTimelineEntry(node, clickR));
   return {
     ...node,
     timelineDistribution: "manual",
@@ -323,6 +342,8 @@ export function layoutTimelineEntriesAbs(
   const linePathStyle = merged.linePathStyle as LinePathStyle | undefined;
   const lineSmoothJoints = merged.lineSmoothJoints === true;
   const entries = merged.timelineEntries ?? [];
+  // Reuse one flattened curve for all station and tangent samples.
+  const stroke = flattenConnectorStroke(verts, linePathStyle, lineSmoothJoints);
   const ratios = timelineEffectiveRatios(merged);
   const offsetPx = merged.timelineOffsetPx ?? 44;
   const defaultW = merged.timelineCardW ?? 112;
@@ -332,10 +353,10 @@ export function layoutTimelineEntriesAbs(
 
   return entries.map((entry, i) => {
     const t = ratios[i] ?? 0.5;
-    const anchor = pointAtLengthRatio(verts, t, linePathStyle, lineSmoothJoints);
+    const anchor = pointAtLengthRatio(stroke, t);
     const side = resolveEntryCardSide(merged, entry, i);
     const mult = sideMultiplier(side);
-    const { nx, ny } = unitNormalAtRatio(verts, t, linePathStyle, lineSmoothJoints);
+    const { nx, ny } = unitNormalAtRatio(stroke, t);
     const cw = entry.width ?? defaultW;
     const ch = entry.height ?? defaultH;
     const cr = entry.cornerRadius ?? baseCorner;
@@ -347,9 +368,10 @@ export function layoutTimelineEntriesAbs(
       x: anchor.x + nx * mult * arm,
       y: anchor.y + ny * mult * arm,
     };
+    const depth = cardDepth(merged, entry, nx, ny);
     const cardCenter = {
-      x: stemTip.x + nx * mult * (ch / 2 + CARD_TAIL_GAP),
-      y: stemTip.y + ny * mult * (ch / 2 + CARD_TAIL_GAP),
+      x: stemTip.x + nx * mult * depth + milestoneColumnOffset(merged, i, verts),
+      y: stemTip.y + ny * mult * depth,
     };
     return {
       entryIndex: i,
@@ -401,14 +423,15 @@ export function timelineEntryOverlayBoundsRelativeToNodeContainer(
   entryId: string,
   synth?: Partial<TimelineNodeSynth>,
 ): { left: number; top: number; width: number; height: number } | null {
-  const nx = node.x ?? 0;
-  const ny = node.y ?? 0;
   const layouts = layoutTimelineEntriesAbs(node, synth);
   const L = layouts.find((l) => l.entryId === entryId);
-  if (!L) return null;
+  return L ? timelineCardBounds(node, L) : null;
+}
+
+export function timelineCardBounds(node: DiagramNodeData, L: TimelineEntryLayoutAbs) {
   return {
-    left: L.cardCenter.x - nx - L.cardW / 2,
-    top: L.cardCenter.y - ny - L.cardH / 2,
+    left: L.cardCenter.x - (node.x ?? 0) - L.cardW / 2,
+    top: L.cardCenter.y - (node.y ?? 0) - L.cardH / 2,
     width: L.cardW,
     height: L.cardH,
   };

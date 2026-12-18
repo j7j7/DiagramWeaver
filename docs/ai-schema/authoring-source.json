@@ -379,7 +379,8 @@
     },
     "timeline": {
       "type": "generic.object.timeline",
-      "fields": ["timelineEntries", "timelineDistribution", "timelineCardSide"],
+      "fields": ["timelineEntries", "timelineDistribution", "timelineCardSide", "timelineVariant", "timelineDotRadius", "timelineCardW", "timelineCardH"],
+      "variants": "Omit timelineVariant for classic cards. milestone uses title, year and progress (0–100). progression uses title and icon. roadmap adds year and uses a curved spine with lineControlPoints and manual entry ratios. Use label for description and borderColor for the accent.",
       "entry": { "id": "e1", "label": "Kickoff", "t": 0.2 }
     },
     "mindmap": {

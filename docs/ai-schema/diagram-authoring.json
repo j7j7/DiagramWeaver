@@ -86,6 +86,10 @@
           60,
           60
         ],
+        "generic.object.ring": [
+          60,
+          60
+        ],
         "generic.object.point": [
           20,
           20
@@ -718,8 +722,13 @@
       "fields": [
         "timelineEntries",
         "timelineDistribution",
-        "timelineCardSide"
+        "timelineCardSide",
+        "timelineVariant",
+        "timelineDotRadius",
+        "timelineCardW",
+        "timelineCardH"
       ],
+      "variants": "Omit timelineVariant for classic cards. milestone uses title, year and progress (0–100). progression uses title and icon. roadmap adds year and uses a curved spine with lineControlPoints and manual entry ratios. Use label for description and borderColor for the accent.",
       "entry": {
         "id": "e1",
         "label": "Kickoff",
@@ -770,10 +779,10 @@
     "Low-contrast grey-on-grey body text.",
     "Deprecated groups / rootGroupId keys."
   ],
-  "generatedAt": "2026-08-20",
+  "generatedAt": "2026-12-18",
   "catalogs": {
-    "typeCount": 2433,
-    "enabledTypeCount": 2136,
+    "typeCount": 2434,
+    "enabledTypeCount": 2137,
     "providers": [
       {
         "id": "alibabacloud",
@@ -1277,7 +1286,7 @@
         "id": "generic",
         "name": "Generic",
         "enabled": true,
-        "typeCount": 87,
+        "typeCount": 88,
         "categories": [
           {
             "id": "text",
@@ -1287,7 +1296,7 @@
           {
             "id": "object",
             "name": "Object",
-            "count": 33
+            "count": 37
           },
           {
             "id": "cards",
@@ -1924,6 +1933,12 @@
       {
         "type": "generic.object.circle",
         "name": "Circle",
+        "family": "shape",
+        "category": "object"
+      },
+      {
+        "type": "generic.object.ring",
+        "name": "Ring",
         "family": "shape",
         "category": "object"
       },
