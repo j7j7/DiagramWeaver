@@ -284,16 +284,12 @@ export class EditorPage {
   async applyRandomThemeToSelection(): Promise<string> {
     await this.dismissTutorialOverlay();
     await this.page.getByRole("button", { name: /Themes/i }).click();
-    const items = this.page.locator('[role="menuitem"]');
-    const count = await items.count();
-    const names: string[] = [];
-    for (let i = 0; i < count; i++) {
-      const t = (await items.nth(i).innerText()).trim();
-      if (t && !t.startsWith("Hue") && t !== "Theme editor") names.push(t.split("\n")[0]!);
-    }
-    if (names.length === 0) throw new Error("No themes in Themes menu");
-    const pick = names[Math.floor(Math.random() * names.length)]!;
-    await this.page.getByRole("menuitem").filter({ hasText: pick }).first().click();
+    const themes = this.page.getByRole("menu", { name: "Themes" })
+      .getByRole("menuitem", { name: /Built-in$/ });
+    await themes.first().waitFor({ state: "visible" });
+    const choice = themes.nth(Math.floor(Math.random() * await themes.count()));
+    const pick = (await choice.innerText()).split("\n")[0]!.trim();
+    await choice.click();
     await this.page.keyboard.press("Escape");
     return pick;
   }

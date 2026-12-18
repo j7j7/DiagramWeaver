@@ -159,17 +159,18 @@ export async function writePresentationSlideClipboard(
 }
 
 export function peekPresentationSlideClipboard(): PresentationSlideClipboardPayload | null {
-  if (memoryPayload) return memoryPayload;
-  return readFromLocalStorage();
+  // Another window can replace the shared copy. Keep newer local copies
+  // (including their thumbnail) if a storage write was blocked or too large.
+  const stored = readFromLocalStorage();
+  if (stored && (!memoryPayload || stored.copiedAt > memoryPayload.copiedAt)) {
+    memoryPayload = stored;
+  }
+  return memoryPayload;
 }
 
 export async function readPresentationSlideClipboard(): Promise<PresentationSlideClipboardPayload | null> {
-  if (memoryPayload) return memoryPayload;
-  const fromLs = readFromLocalStorage();
-  if (fromLs) {
-    memoryPayload = fromLs;
-    return fromLs;
-  }
+  const cached = peekPresentationSlideClipboard();
+  if (cached) return cached;
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
       const text = await navigator.clipboard.readText();

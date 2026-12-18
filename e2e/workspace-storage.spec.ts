@@ -38,9 +38,9 @@ async function stored(page: Page) {
   }));
 }
 
-async function rename(page: Page, to: string) {
-  await page.locator(".rounded-t-md").getByText("Draft").dblclick();
-  const input = page.getByLabel("Rename Draft");
+async function rename(page: Page, to: string, from = "Draft") {
+  await page.locator(".rounded-t-md").getByText(from).dblclick();
+  const input = page.getByLabel(`Rename ${from}`);
   await input.fill(to);
   await input.press("Enter");
 }
@@ -206,6 +206,40 @@ test("a reload before the autosave timer fires recovers the latest edit and comm
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("dw:pending-workspace"))).toBeNull();
 });
 
+async function holdWriteResult(page: Page, result: "complete" | "abort") {
+  await page.evaluate(result => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      if (this.name === "DiagramWeaver" && tx.mode === "readwrite") {
+        // Let the database finish while the editor still considers this write in flight.
+        tx.addEventListener(result, event => {
+          event.stopImmediatePropagation();
+          sessionStorage.setItem("write-held", result);
+        }, { once: true });
+      }
+      return tx;
+    };
+  }, result);
+}
+
+test("reload recovers an edit made while the previous write awaits acknowledgement", async ({ page }) => {
+  await seed(page);
+  await page.goto("/");
+  await expect(page.getByLabel("Close Draft")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("dw:tabs"))).toBeNull();
+  await holdWriteResult(page, "complete");
+  await rename(page, "Committed");
+  await expect.poll(async () => (await stored(page)).name).toBe("Committed");
+  await rename(page, "Recovered", "Committed");
+  await expect(page.getByLabel("Close Recovered")).toBeVisible();
+  page.on("dialog", dialog => dialog.accept());
+  await page.reload();
+  await expect(page.getByLabel("Close Recovered")).toBeVisible();
+  await expect.poll(async () => (await stored(page)).name).toBe("Recovered");
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("dw:pending-workspace"))).toBeNull();
+});
+
 test("a pending autosave from a stale window cannot override a newer workspace on reload", async ({ page, context }) => {
   await seed(page);
   await page.goto("/");
@@ -215,7 +249,11 @@ test("a pending autosave from a stale window cannot override a newer workspace o
   await other.goto("/");
   await rename(other, "Latest");
   await expect.poll(async () => (await stored(other)).name).toBe("Latest");
+  await holdWriteResult(page, "abort");
   await rename(page, "Stale");
+  await page.waitForFunction(() => sessionStorage.getItem("write-held") === "abort");
+  await rename(page, "Still stale", "Stale");
+  await expect(page.getByLabel("Close Still stale")).toBeVisible();
   page.on("dialog", dialog => dialog.accept());
   await page.reload();
   await expect(page.getByLabel("Close Latest")).toBeVisible();

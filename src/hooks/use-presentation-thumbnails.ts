@@ -1,14 +1,12 @@
 "use client";
 
 import React, { type MutableRefObject } from "react";
-import { flushSync } from "react-dom";
 import type {
   DiagramData,
   PresentationDeck,
   Slide,
 } from "@/lib/types";
 import {
-  applyDiagramDelta,
   computeDiagramDelta,
   projectVisibleDiagram,
 } from "@/lib/presentation-delta";
@@ -72,15 +70,6 @@ export interface UsePresentationThumbnailsParams {
   presentationDeckIdentityKey: string;
 
   setPresentationDecks: React.Dispatch<React.SetStateAction<PresentationDeck[]>>;
-  setActivePresentationDeckId: React.Dispatch<
-    React.SetStateAction<string | null>
-  >;
-  setActivePresentationSlideId: React.Dispatch<
-    React.SetStateAction<string | null>
-  >;
-  setPresentationDraftDiagram: React.Dispatch<
-    React.SetStateAction<DiagramData | null>
-  >;
 
   /** True while canvas drag/move/resize (or chart value drag) is in progress — defer thumbnail PNG until idle. */
   canvasGeometryInteractionActive?: boolean;
@@ -124,9 +113,6 @@ export function usePresentationThumbnails({
   presentationThumbnailFitUnionDiagrams,
   presentationDeckIdentityKey,
   setPresentationDecks,
-  setActivePresentationDeckId,
-  setActivePresentationSlideId,
-  setPresentationDraftDiagram,
   canvasGeometryInteractionActive = false,
   presentationThumbnailInteractionRef,
   presentationThumbnailUpdatesEnabled = true,
@@ -680,10 +666,7 @@ export function usePresentationThumbnails({
     if (!needsAny) return;
 
     let cancelled = false;
-    const savedDeckId = activePresentationDeckId;
-    const savedSlideId = activePresentationSlideId;
     const masterRaw = presentationMasterDiagram;
-    const primaryThumbDiagram = projectVisibleDiagram(presentationMasterDiagram);
 
     const waitForEditor = async () => {
       for (let i = 0; i < 45; i++) {
@@ -710,182 +693,47 @@ export function usePresentationThumbnails({
       try {
         const thumbBg = presentationThumbnailCaptureBackground(resolvedTheme);
         for (const deck of decksSnapshot) {
-          const slidesNeeding = deck.slides.filter((s) =>
-            slideNeedsPresentationThumbnailSnapshot(s.snapshotImage),
-          );
-          if (slidesNeeding.length === 0) continue;
-
-          for (const slide of slidesNeeding) {
+          const mode = getPresentationDeltaMode(deck);
+          const resolved = resolvePresentationSlideDiagrams(masterRaw, deck.slides, mode);
+          for (const [slideIdx, slide] of deck.slides.entries()) {
+            if (!slideNeedsPresentationThumbnailSnapshot(slide.snapshotImage)) continue;
             if (cancelled) return;
 
-            if (deck.slides[0]?.id === slide.id) {
-              const visibleMain =
-                diagramForPresentationThumbnailFingerprint(primaryThumbDiagram);
-              try {
-                const primaryPng =
-                  await editorRef.current!.captureSnapshotPng!(
-                    buildPresentationThumbnailCaptureOptions(thumbBg, [visibleMain]),
-                  );
-                if (cancelled) return;
-                flushSync(() => {
-                  setPresentationDecks((prev) =>
-                    prev.map((d) =>
-                      d.id !== deck.id
-                        ? d
-                        : {
-                            ...d,
-                            slides: d.slides.map((s) =>
-                              s.id === slide.id
-                                ? { ...s, snapshotImage: primaryPng }
-                                : s,
-                            ),
-                            updatedAt: Date.now(),
-                          },
-                    ),
-                  );
-                });
-                try {
-                  presentationThumbDeltaFingerprintBySlideRef.current[
-                    `${deck.id}:${slide.id}`
-                  ] = withPresentationThumbnailThemeFingerprintTag(
-                    JSON.stringify(visibleMain),
-                    resolvedTheme,
-                  );
-                } catch {
-                  // ignore
-                }
-              } catch {
-                // Next slide
-              }
-              await new Promise<void>((r) =>
-                requestAnimationFrame(() =>
-                  requestAnimationFrame(() => r()),
-                ),
-              );
-              continue;
-            }
-
-            const mode = getPresentationDeltaMode(deck);
-            const resolvedAll = resolvePresentationSlideDiagrams(
-              masterRaw,
-              deck.slides,
-              mode,
-            );
-            const slideIdx = deck.slides.findIndex((s) => s.id === slide.id);
-            const resolvedFullSlide =
-              slideIdx >= 0
-                ? resolvedAll[slideIdx]
-                : applyDiagramDelta(masterRaw, slide.diagramDelta);
+            const resolvedFullSlide = resolved[slideIdx];
             const draftDiagram = projectVisibleDiagram(resolvedFullSlide);
-
-            flushSync(() => {
-              setActivePresentationDeckId(deck.id);
-              setActivePresentationSlideId(slide.id);
-              setPresentationDraftDiagram(draftDiagram);
-            });
-
-            await new Promise<void>((r) =>
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => r()),
-              ),
-            );
-            if (cancelled) return;
-
+            // Background capture mounts its own canvas. Navigating the editor here
+            // would persist temporary layer visibility and draft changes.
             try {
-              const snapshotImage =
-                await editorRef.current!.captureSnapshotPng!(
-                  buildPresentationThumbnailCaptureOptions(thumbBg, [draftDiagram]),
-                );
-
+              const snapshotImage = await editorRef.current!.captureSnapshotPng(
+                buildPresentationThumbnailCaptureOptions(thumbBg, [draftDiagram]),
+              );
               if (cancelled) return;
+              setPresentationDecks((prev) => prev.map((d) =>
+                d.id !== deck.id ? d : {
+                  ...d,
+                  slides: d.slides.map((s) =>
+                    s.id === slide.id ? { ...s, snapshotImage } : s,
+                  ),
+                  updatedAt: Date.now(),
+                },
+              ));
 
-              flushSync(() => {
-                setPresentationDecks((prev) =>
-                  prev.map((d) => {
-                    if (d.id !== deck.id) return d;
-                    return {
-                      ...d,
-                      slides: d.slides.map((s) =>
-                        s.id === slide.id
-                          ? { ...s, snapshotImage }
-                          : s,
-                      ),
-                      updatedAt: Date.now(),
-                    };
-                  }),
-                );
-              });
-              try {
-                const slideIdxFp = deck.slides.findIndex((s) => s.id === slide.id);
-                const fp =
-                  mode === "master" || slideIdxFp <= 0
-                    ? JSON.stringify(
-                        computeDiagramDelta(
-                          diagramForPresentationThumbnailFingerprint(masterRaw),
-                          diagramForPresentationThumbnailFingerprint(resolvedFullSlide),
-                        ),
-                      )
-                    : JSON.stringify(
-                        computeDiagramDelta(
-                          diagramForPresentationThumbnailFingerprint(
-                            cumulativeDiagramThroughSlideIndex(
-                              masterRaw,
-                              deck.slides,
-                              slideIdxFp - 1,
-                            ),
-                          ),
-                          diagramForPresentationThumbnailFingerprint(resolvedFullSlide),
-                        ),
-                      );
-                presentationThumbDeltaFingerprintBySlideRef.current[
-                  `${deck.id}:${slide.id}`
-                ] = withPresentationThumbnailThemeFingerprintTag(fp, resolvedTheme);
-              } catch {
-                // ignore
-              }
+              const base = mode === "chain" && slideIdx > 0 ? resolved[slideIdx - 1] : masterRaw;
+              const fingerprint = slideIdx === 0
+                ? diagramForPresentationThumbnailFingerprint(draftDiagram)
+                : computeDiagramDelta(
+                    diagramForPresentationThumbnailFingerprint(base),
+                    diagramForPresentationThumbnailFingerprint(resolvedFullSlide),
+                  );
+              presentationThumbDeltaFingerprintBySlideRef.current[
+                deck.id + ":" + slide.id
+              ] = withPresentationThumbnailThemeFingerprintTag(JSON.stringify(fingerprint), resolvedTheme);
             } catch {
-              // Next slide or restore
+              // A failed thumbnail must not block the rest of the deck.
             }
           }
         }
       } finally {
-        if (savedDeckId && savedSlideId) {
-          const restoreDeck = presentationDecksRef.current.find(
-            (d) => d.id === savedDeckId,
-          );
-          const restoreSlide = restoreDeck?.slides.find(
-            (s) => s.id === savedSlideId,
-          );
-          if (restoreDeck && restoreSlide) {
-            if (restoreDeck.slides[0]?.id === restoreSlide.id) {
-              flushSync(() => {
-                setActivePresentationDeckId(savedDeckId);
-                setActivePresentationSlideId(savedSlideId);
-                setPresentationDraftDiagram(null);
-              });
-            } else {
-              const restoreMode = getPresentationDeltaMode(restoreDeck);
-              const restoredResolved = resolvePresentationSlideDiagrams(
-                masterRaw,
-                restoreDeck.slides,
-                restoreMode,
-              );
-              const ridx = restoreDeck.slides.findIndex(
-                (s) => s.id === restoreSlide.id,
-              );
-              const restoreDraft = projectVisibleDiagram(
-                ridx >= 0
-                  ? restoredResolved[ridx]
-                  : applyDiagramDelta(masterRaw, restoreSlide.diagramDelta),
-              );
-              flushSync(() => {
-                setActivePresentationDeckId(savedDeckId);
-                setActivePresentationSlideId(savedSlideId);
-                setPresentationDraftDiagram(restoreDraft);
-              });
-            }
-          }
-        }
         presentationThumbBackfillRunningRef.current = false;
         notifyThumbnailGenerating(-1);
       }
@@ -894,7 +742,7 @@ export function usePresentationThumbnails({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- active deck/slide are restore targets for this run only; omitting avoids re-entry on every slide change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- use the deck identity so thumbnail updates do not restart capture.
   }, [
     presentationMasterDiagram,
     presentationDeckIdentityKey,

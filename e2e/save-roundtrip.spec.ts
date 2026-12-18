@@ -8,7 +8,7 @@ import { IMPORT_MAX_JSON_BYTES, getUtf8ByteLength, parseImportJsonText } from "@
 import { getDefaultLayersConfig } from "@/lib/layers-utils";
 import { applyDiagramDelta, computeDiagramDelta } from "@/lib/presentation-delta";
 import { createPresentationPrimarySlide } from "@/lib/presentation-primary-slide";
-import type { DiagramData, PresentationDeck } from "@/lib/types";
+import type { DiagramData, DiagramDeltaOperation, PresentationDeck, Slide } from "@/lib/types";
 import { collectUserDefinedObjectsFromDiagramTree, prepareDiagramDataForJsonExport } from "@/lib/user-defined-objects";
 import { validateAndConvertJson } from "@/lib/viewer-utils";
 
@@ -125,6 +125,70 @@ test("Save & Close writes the background tab's own deck and restores slide chang
   const resolved = applyDiagramDelta(restored, route.diagramDelta);
   expect(resolved.layers).toEqual(routed.layers);
   expect(resolved.connections).toEqual(routed.connections);
+});
+
+test("saving compact slides preserves the order of overlapping edits", async () => {
+  const base = diagram("Start");
+  const changes: DiagramDeltaOperation[][] = [
+    [
+      { op: "replace", path: "/nodes", value: [base.nodes[1]] },
+      { op: "replace", path: "/nodes/0/label", value: "Modified" },
+    ],
+    [
+      { op: "replace", path: "/connections", value: [{ id: "line", from: "n1", to: "n2" }] },
+      { op: "remove", path: "connections/0" },
+    ],
+    [
+      { op: "replace", path: "/layers/layers", value: base.layers!.layers },
+      { op: "replace", path: "/layers", value: { ...base.layers, layers: [] } },
+    ],
+    [
+      { op: "replace", path: "/nodes", value: [] },
+      { op: "replace", path: "/", value: base },
+    ],
+    [
+      { op: "replace", path: "/nodes", value: [] },
+      { op: "replace", path: "/nodes", value: [{ ...base.nodes[0], label: "Updated" }] },
+    ],
+  ];
+  const deck: PresentationDeck = {
+    id: "deck", name: "Edits", createdAt: 1, updatedAt: 1,
+    slides: [createPresentationPrimarySlide("deck"), ...changes.map<Slide>((operations, i) => ({
+      id: String(i), createdAt: 1, diagramDelta: { version: "1.0", operations, compressed: true },
+    }))],
+  };
+  const result = await save(base, deck);
+  expect(result.ok).toBe(true);
+  const parsed = parseImportJsonText(result.written!);
+  const restored = parseDiagramJsonSync(parsed);
+  const { decks } = extractEmbeddedPresentations(parsed, restored);
+  expect(decks[0].slides.map(slide => applyDiagramDelta(restored, slide.diagramDelta)))
+    .toEqual(deck.slides.map(slide => applyDiagramDelta(restored, slide.diagramDelta)));
+});
+
+test("repeated independent changes still use compact tables, including hidden nodes", async () => {
+  const base = diagram("Start");
+  base.layers!.layers.push({ ...base.layers!.layers[0], id: "extra", name: "Extra", visible: false });
+  base.nodes[1].layer = "extra";
+  const changed = structuredClone(base);
+  changed.nodes.reverse();
+  changed.layers!.layers[1].visible = true;
+  changed.connections.push({ id: "line", from: "n1", to: "n2" });
+  const diagramDelta = computeDiagramDelta(base, changed);
+  const deck: PresentationDeck = {
+    id: "deck", name: "Repeats", createdAt: 1, updatedAt: 1,
+    slides: [createPresentationPrimarySlide("deck"), ...["one", "two"].map(id => ({ id, createdAt: 1, diagramDelta }))],
+  };
+  const result = await save(base, deck);
+  expect(result.ok).toBe(true);
+  const parsed = parseImportJsonText(result.written!);
+  const refs = { ni: 0, li: 0, ci: 0 };
+  expect(parsed).toMatchObject({ presentations: { d: [{ s: [{}, { r: refs }, { r: refs }] }] } });
+  const restored = parseDiagramJsonSync(parsed);
+  const { decks } = extractEmbeddedPresentations(parsed, restored);
+  for (const slide of decks[0].slides.slice(1)) {
+    expect(applyDiagramDelta(restored, slide.diagramDelta)).toEqual(applyDiagramDelta(restored, diagramDelta));
+  }
 });
 
 test("compact connection settings retain enabled, disabled and legacy animation behavior", () => {

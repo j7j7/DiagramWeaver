@@ -1,15 +1,12 @@
-import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import type { DiagramData, PresentationDeck } from "@/lib/types";
 import type { BreadcrumbSegment } from "@/components/editor/diagram-breadcrumb";
 import type { EditorCanvasHandle } from "@/components/editor/editor-canvas";
 import { sanitizeExportBasename } from "@/components/editor/export-dialog";
 import type { DiagramEditorExportOptions, DiagramEditorToastFn } from "@/components/editor/diagram-editor-inner-props";
-import {
-  buildPresentationUnionDiagramsForPngExport,
-  waitTwoAnimationFrames,
-  safeClone,
-} from "@/lib/diagram-editor/editor-support";
+import { waitTwoAnimationFrames } from "@/lib/diagram-editor/editor-support";
+import { computeUnionContentBounds, pruneConnectionsToVisibleNodes } from "@/lib/presentation-viewport-fit";
 import { projectVisibleDiagram } from "@/lib/presentation-delta";
 import { dataUrlToBlob } from "@/lib/utils";
 import { getPresentationDeltaMode, resolvePresentationSlideDiagrams } from "@/lib/presentation-slide-chain";
@@ -23,14 +20,11 @@ export interface CreateDiagramExportHandlersParams {
   activeDiagramStack: BreadcrumbSegment[];
   activePresentationDeckId: string | null;
   presentationDecks: PresentationDeck[];
-  presentationPersistSuppressedForExportRef: MutableRefObject<boolean>;
+  setExportDiagram: Dispatch<SetStateAction<DiagramData | null>>;
   activePresentationSlideId: string | null;
-  setActivePresentationSlideId: Dispatch<SetStateAction<string | null>>;
   presentationDraftDiagram: DiagramData | null;
-  setPresentationDraftDiagram: Dispatch<SetStateAction<DiagramData | null>>;
   tabDiagramData: DiagramData;
   presentationMasterDiagram: DiagramData | null;
-  diagramDataForExportLayersRef: MutableRefObject<DiagramData>;
 }
 
 export interface DiagramExportHandlers {
@@ -38,6 +32,35 @@ export interface DiagramExportHandlers {
   handleExportPngSelection: () => Promise<void>;
   handleExportGif: () => Promise<void>;
   handleExport: (options: DiagramEditorExportOptions) => Promise<void>;
+}
+
+/** Ask while the export click still grants user activation, before rendering slides. */
+async function pickPngDestination(singleName: string | null) {
+  if (singleName && window.showSaveFilePicker) {
+    const file = await window.showSaveFilePicker({
+      suggestedName: singleName,
+      types: [{ description: "PNG Images", accept: { "image/png": [".png"] } }],
+    });
+    return { file };
+  }
+  if (!singleName && window.showDirectoryPicker) {
+    const directory = await window.showDirectoryPicker({ mode: "readwrite" });
+    return { directory };
+  }
+  return null;
+}
+
+function downloadPng(name: string, blob: Blob) {
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = URL.createObjectURL(blob);
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
+  }
 }
 
 /**
@@ -53,14 +76,11 @@ export function createDiagramExportHandlers({
   activeDiagramStack,
   activePresentationDeckId,
   presentationDecks,
-  presentationPersistSuppressedForExportRef,
+  setExportDiagram,
   activePresentationSlideId,
-  setActivePresentationSlideId,
   presentationDraftDiagram,
-  setPresentationDraftDiagram,
   tabDiagramData,
   presentationMasterDiagram,
-  diagramDataForExportLayersRef,
 }: CreateDiagramExportHandlersParams): DiagramExportHandlers {
   const handleExportPng = async () => {
     setExportDialogFormat("png");
@@ -100,15 +120,8 @@ export function createDiagramExportHandlers({
         ? presentationDecks.find((d) => d.id === activePresentationDeckId)
         : null;
     const totalSlides = deck ? deck.slides.length : 0;
-    const wantMulti = Boolean(
-      options.pngSlideNumbers &&
-        options.pngSlideNumbers.length > 0 &&
-        deck &&
-        totalSlides >= 1,
-    );
-
-    if (wantMulti && deck && totalSlides >= 1) {
-      const indices = [...new Set(options.pngSlideNumbers!)].filter(
+    if (options.pngSlideNumbers?.length && deck && totalSlides >= 1) {
+      const indices = [...new Set(options.pngSlideNumbers)].filter(
         (n) => Number.isInteger(n) && n >= 1 && n <= totalSlides,
       );
       if (indices.length === 0) {
@@ -121,173 +134,92 @@ export function createDiagramExportHandlers({
       }
       indices.sort((a, b) => a - b);
 
-      const savedSlideId = activePresentationSlideId;
-      const savedDraft = presentationDraftDiagram;
-      presentationPersistSuppressedForExportRef.current = true;
+      const fileName = (index: number) => `${basename}-${index}.png`;
+      const singleName = indices.length === 1 ? fileName(indices[0]) : null;
+      let destination;
+      try {
+        destination = await pickPngDestination(singleName);
+      } catch (error) {
+        if (error && typeof error === "object" && "name" in error && error.name === "AbortError") return;
+        toast({
+          variant: "destructive",
+          title: "Export failed",
+          description: "Could not access the selected location.",
+        });
+        return;
+      }
 
-      const blobs: { slideNumber: number; blob: Blob }[] = [];
+      const blobs: { name: string; blob: Blob }[] = [];
 
       try {
+        // A slide can reveal a layer hidden on the master. Resolve every
+        // change against the full diagram before filtering for capture.
+        const resolved = resolvePresentationSlideDiagrams(
+          presentationMasterDiagram ?? tabDiagramData,
+          deck.slides,
+          getPresentationDeltaMode(deck),
+        );
+        const draftIndex = deck.slides.findIndex((slide) => slide.id === activePresentationSlideId);
+        if (presentationDraftDiagram && draftIndex > 0) resolved[draftIndex] = presentationDraftDiagram;
+        const visible = resolved.map(projectVisibleDiagram);
+        const fitBounds = computeUnionContentBounds(visible.map(pruneConnectionsToVisibleNodes));
+
         for (const slideNum of indices) {
-          let activeIdForUnion: string | null = null;
-          let draftForUnion: DiagramData | null = null;
-
-          const slide = deck.slides[slideNum - 1];
-          if (!slide) continue;
-          const masterBase = projectVisibleDiagram(
-            presentationMasterDiagram ?? tabDiagramData,
-          );
-          const deltaMode = getPresentationDeltaMode(deck);
-          const slideResolvedIndex = slideNum - 1;
-          if (deck.slides[0]?.id === slide.id) {
-            flushSync(() => {
-              setActivePresentationSlideId(slide.id);
-              setPresentationDraftDiagram(null);
-            });
-            activeIdForUnion = slide.id;
-            draftForUnion = null;
-          } else {
-            const resolved =
-              savedSlideId === slide.id && savedDraft
-                ? savedDraft
-                : resolvePresentationSlideDiagrams(masterBase, deck.slides, deltaMode)[slideResolvedIndex];
-            activeIdForUnion = slide.id;
-            draftForUnion = resolved;
-            flushSync(() => {
-              setActivePresentationSlideId(slide.id);
-              setPresentationDraftDiagram(safeClone(resolved));
-            });
-          }
-
+          const index = slideNum - 1;
+          flushSync(() => setExportDiagram(visible[index]));
           await waitTwoAnimationFrames();
-
-          const unionDiagrams = buildPresentationUnionDiagramsForPngExport({
-            tabDiagram: tabDiagramData,
-            presentationMaster: presentationMasterDiagram,
-            deckSlides: deck.slides,
-            activeSlideId: activeIdForUnion,
-            draft: draftForUnion,
-            layersFilteredBase: diagramDataForExportLayersRef.current,
-            presentationDeltaMode: deltaMode,
-          });
 
           const dataUrl = await editorRef.current.captureSnapshotPng({
             backgroundColor: options.backgroundColor,
             quality: options.quality || "medium",
             fitContent: true,
-            unionDiagrams,
+            fitBounds,
           });
           const blob = dataUrlToBlob(dataUrl);
-          blobs.push({ slideNumber: slideNum, blob });
+          blobs.push({ name: fileName(slideNum), blob });
         }
       } catch (err) {
-        blobs.length = 0;
         console.error("Multi-slide PNG export failed:", err);
         toast({
           variant: "destructive",
           title: "Export failed",
           description: "Could not export one or more slides.",
         });
+        return;
       } finally {
-        flushSync(() => {
-          setActivePresentationSlideId(savedSlideId);
-          setPresentationDraftDiagram(savedDraft);
-        });
-        presentationPersistSuppressedForExportRef.current = false;
+        flushSync(() => setExportDiagram(null));
       }
 
-      if (blobs.length === 0) return;
-
-      const writeViaDirectoryPicker = async (): Promise<boolean> => {
-        const w = window as Window & {
-          showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
-        };
-        if (typeof w.showDirectoryPicker !== "function") return false;
-        try {
-          const dir = await w.showDirectoryPicker();
-          for (const { slideNumber, blob } of blobs) {
-            const name = `${basename}-${slideNumber}.png`;
-            const fh = await dir.getFileHandle(name, { create: true });
-            const writable = await fh.createWritable();
-            await writable.write(blob);
-            await writable.close();
-          }
-          return true;
-        } catch (e: unknown) {
-          if (
-            e &&
-            typeof e === "object" &&
-            (e as { name?: string }).name === "AbortError"
-          )
-            return false;
-          return false;
-        }
-      };
-
-      if (blobs.length === 1) {
-        const { slideNumber, blob } = blobs[0]!;
-        const suggestedName = `${basename}-${slideNumber}.png`;
-        if (typeof window.showSaveFilePicker === "function") {
-          try {
-            const handle = await window.showSaveFilePicker({
-              suggestedName,
-              types: [
-                {
-                  description: "PNG Images",
-                  accept: { "image/png": [".png"] },
-                },
-              ],
-            });
+      let completed = 0;
+      try {
+        for (const { name, blob } of blobs) {
+          if (destination) {
+            const handle = destination.file ??
+              await destination.directory.getFileHandle(name, { create: true });
             const writable = await handle.createWritable();
             await writable.write(blob);
             await writable.close();
-            toast({ title: "Exported", description: `${suggestedName} saved.` });
-            return;
-          } catch (e: unknown) {
-            if (
-              e &&
-              typeof e === "object" &&
-              (e as { name?: string }).name === "AbortError"
-            )
-              return;
+          } else {
+            downloadPng(name, blob);
           }
+          completed++;
         }
-        const link = document.createElement("a");
-        link.download = suggestedName;
-        link.href = URL.createObjectURL(blob);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(link.href);
+      } catch {
         toast({
-          title: "Exported",
-          description: `${suggestedName} downloaded.`,
+          variant: "destructive",
+          title: "Export failed",
+          description: `Could not save ${blobs[completed].name}.` +
+            (completed ? ` Saved ${completed} of ${blobs.length} files.` : ""),
         });
         return;
       }
 
-      if (await writeViaDirectoryPicker()) {
-        toast({
-          title: "Exported",
-          description: `${blobs.length} PNG files saved (${basename}-#.png).`,
-        });
-        return;
-      }
-
-      for (const { slideNumber, blob } of blobs) {
-        const name = `${basename}-${slideNumber}.png`;
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.download = name;
-        link.href = url;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-      }
+      const action = destination ? "saved" : "downloaded";
       toast({
         title: "Exported",
-        description: `${blobs.length} PNG files downloaded (${basename}-#.png).`,
+        description: singleName
+          ? `${singleName} ${action}.`
+          : `${blobs.length} PNG files ${action} (${basename}-#.png).`,
       });
       return;
     }

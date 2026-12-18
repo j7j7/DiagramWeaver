@@ -6,7 +6,7 @@ declare global {
   interface Window {
     showSaveFilePicker?: (options: SaveFilePickerOptions) => Promise<FileSystemFileHandle>;
     showOpenFilePicker?: (options: OpenFilePickerOptions) => Promise<FileSystemFileHandle[]>;
-    showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+    showDirectoryPicker?: (options?: { mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle>;
   }
 }
 

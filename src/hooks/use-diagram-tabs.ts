@@ -141,7 +141,7 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
         const current = hasDb ? await loadTabsFromIndexedDB() : null;
         if (cancelled) return;
         const durable = current ?? loadTabsFromLocalStorage();
-        const pending = loadPendingWorkspace(durable?.revision ?? 0);
+        const pending = loadPendingWorkspace(durable);
         const saved = pending ?? durable;
         if (pending) interacted.current = true; // Commit recovered edits even without new input.
         if (saved) {
@@ -178,6 +178,7 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
   // Serialize overlapping commits from this window. Other windows must still
   // match the revision read at startup or returned by the last successful save.
   const pendingSave = useRef<{ flush: () => void; backup: () => void } | null>(null);
+  const inFlight = useRef<{ request: typeof pendingSave.current; writeId: string } | null>(null);
   useEffect(() => {
     const onHidden = () => {
       if (document.visibilityState === 'hidden') pendingSave.current?.flush();
@@ -211,7 +212,9 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
     const commit = async () => {
       if (paused.current) return;
       const save = typeof indexedDB === 'undefined' ? saveTabsToLocalStorage : saveTabsToIndexedDB;
-      const payload = { tabs: rows(), activeTabId, presentations, revision: revision.current };
+      const writeId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+      inFlight.current = { request, writeId };
+      const payload = { tabs: rows(), activeTabId, presentations, revision: revision.current, writeId };
       try {
         await save(payload);
       } catch (error) {
@@ -244,12 +247,16 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
       flush: () => {
         if (queued || paused.current) return;
         queued = true;
-        writeQueue.current = writeQueue.current.then(commit).catch(onWriteError);
+        writeQueue.current = writeQueue.current.then(commit).catch(onWriteError).finally(() => {
+          inFlight.current = null;
+        });
       },
       backup: () => {
         // Store only one copy of undo history. Fall back to just the document if space is tight.
         const items = rows();
-        const payload = { activeTabId, presentations, revision: revision.current };
+        // Only a different request can be the predecessor of these edits.
+        const writeId = inFlight.current?.request === request ? undefined : inFlight.current?.writeId;
+        const payload = { activeTabId, presentations, revision: revision.current, writeId };
         const withHistory = items.map(({ history, historyIndex, ...rest }) => rest);
         if (!savePendingWorkspace({ ...payload, tabs: withHistory })) {
           savePendingWorkspace({ ...payload, tabs: withoutHistory(items) });
@@ -403,6 +410,11 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
       : tab));
   }, []);
 
+  const getHistoryRef = useCallback((tabId: string) => historyRefs.current[tabId], []);
+  const setHistoryRef = useCallback((tabId: string, ref: { history: string[]; index: number }) => {
+    historyRefs.current[tabId] = ref;
+  }, []);
+
   const fingerprints = useRef(new WeakMap<DiagramData, string>());
   const tabSummaries = useMemo(() => tabs.map((t) => {
     let fingerprint = fingerprints.current.get(t.diagramData);
@@ -437,10 +449,8 @@ export function useDiagramTabs({ isClient, onToast }: UseDiagramTabsOptions) {
     getTab,
     reorderTabs,
     markTabAsSaved,
-    getHistoryRef: (tabId: string) => historyRefs.current[tabId],
-    setHistoryRef: (tabId: string, ref: { history: string[]; index: number }) => {
-      historyRefs.current[tabId] = ref;
-    },
+    getHistoryRef,
+    setHistoryRef,
   };
 }
 

@@ -36,7 +36,7 @@ import { CanvasRulers } from "./canvas-rulers";
 import { RULER_SIZE, type PositionedNode, type PositionedGroup } from "./canvas-constants";
 import { calculateLayout } from "./canvas-layout-utils";
 import { useCanvasTransform } from "@/hooks/use-canvas-transform";
-import { getCanvasElementSizeForImageCapture } from "@/lib/presentation-viewport-fit";
+import { getCanvasElementSizeForImageCapture, type ContentBounds } from "@/lib/presentation-viewport-fit";
 import {
   DEFAULT_SELECTION_HIGHLIGHT_STYLE,
   type SelectionHighlightStyle,
@@ -565,6 +565,7 @@ export type EditorCanvasHandle = {
     fitContent?: boolean;
     /** With fitContent: bounds for fit (one slide for thumbnails, multiple for deck-consistent framing — see `use-canvas-export`). */
     unionDiagrams?: DiagramData[];
+    fitBounds?: ContentBounds | null;
     fitPadding?: number;
     /** With fitContent: output canvas sized to content (+ margin) instead of full viewport dimensions. */
     tightContentFrame?: boolean;
@@ -2034,20 +2035,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
   });
 
   const captureSnapshotPngWithFullDiagram = useCallback(
-    async (options?: {
-      backgroundColor?: 'transparent' | 'white' | 'dark';
-      quality?: 'low' | 'medium' | 'high';
-      fitContent?: boolean;
-      unionDiagrams?: DiagramData[];
-      fitPadding?: number;
-      tightContentFrame?: boolean;
-      frameBorderPx?: number;
-      fitViewportPx?: { width: number; height: number };
-      maxOutputPx?: number;
-      fastThumbnail?: boolean;
-      backgroundCapture?: boolean;
-      cacheBust?: boolean;
-    }) => {
+    async (options?: Parameters<EditorCanvasHandle["captureSnapshotPng"]>[0]) => {
       const useBackgroundCapture =
         options?.backgroundCapture === true || options?.fastThumbnail === true;
       const thumbDiagram = options?.unionDiagrams?.[0];
@@ -3602,15 +3590,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
     fitToView: handleFitToView, // Auto-fits diagram to viewport
     exportPng: (options?: { backgroundColor?: 'transparent' | 'white' | 'dark'; quality?: 'low' | 'medium' | 'high'; selectionOnly?: boolean }) => exportPng(options), // Exports current viewport to PNG
     exportGif: (options?: { backgroundColor?: 'transparent' | 'white' | 'dark'; quality?: 'low' | 'medium' | 'high'; fps?: number; durationSeconds?: number }) => exportGif(options), // Exports current viewport to GIF
-    captureSnapshotPng: (options?: {
-      backgroundColor?: 'transparent' | 'white' | 'dark';
-      quality?: 'low' | 'medium' | 'high';
-      fitContent?: boolean;
-      unionDiagrams?: DiagramData[];
-      fitPadding?: number;
-      tightContentFrame?: boolean;
-      frameBorderPx?: number;
-    }) => captureSnapshotPngWithFullDiagram(options),
+    captureSnapshotPng: captureSnapshotPngWithFullDiagram,
     copy: copyHandler, // Copies selected item(s)
     paste: pasteHandler, // Pastes from clipboard
     canPaste: canPasteHandler, // Checks if paste is available

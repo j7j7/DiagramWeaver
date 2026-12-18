@@ -6,6 +6,7 @@ const TABS = 'tabs';
 const ACTIVE = 'activeTabId';
 const DECKS = 'presentation:decks-by-tab';
 const REVISION = 'workspace:revision';
+const WRITE_ID = 'workspace:write-id';
 const LS_TABS = 'dw:tabs';
 const LS_ACTIVE = 'dw:activeTabId';
 
@@ -14,20 +15,25 @@ export interface StoredWorkspace {
   activeTabId: string | null;
   presentations?: unknown;
   revision: number;
+  writeId?: string;
 }
 
 export class WorkspaceConflict extends Error {}
 
-// A page can disappear before the asynchronous IndexedDB transaction starts.
-// This small, per-window recovery copy is only eligible against its original revision.
+// A page can disappear before its last transaction starts or confirms completion.
 const RECOVERY_KEY = 'dw:pending-workspace';
 
-export function loadPendingWorkspace(revision: number): StoredWorkspace | null {
+export function loadPendingWorkspace(durable: StoredWorkspace | null): StoredWorkspace | null {
   try {
     const value = sessionStorage.getItem(RECOVERY_KEY);
     if (!value) return null;
     const pending = validateWorkspace(JSON.parse(value));
+    const revision = durable?.revision ?? 0;
     if (pending.revision === revision) return pending;
+    // The only other valid base is this window's own in-flight predecessor.
+    if (pending.revision + 1 === revision && pending.writeId && pending.writeId === durable?.writeId) {
+      return { ...pending, revision };
+    }
     clearPendingWorkspace();
   } catch {
     // Unavailable session storage must never prevent a normal workspace read.
@@ -79,6 +85,7 @@ export async function loadTabsFromIndexedDB(): Promise<StoredWorkspace | null> {
       const active = store.get(ACTIVE);
       const decks = store.get(DECKS);
       const revision = store.get(REVISION);
+      const writeId = store.get(WRITE_ID);
       tx.onabort = () => reject(tx.error ?? new Error('Workspace read aborted'));
       tx.oncomplete = () => {
         if (tabs.result === undefined && revision.result === undefined && decks.result === undefined) {
@@ -90,6 +97,7 @@ export async function loadTabsFromIndexedDB(): Promise<StoredWorkspace | null> {
           activeTabId: active.result ?? null,
           presentations: decks.result,
           revision: revision.result ?? 0,
+          writeId: writeId.result,
         });
       };
     });
@@ -99,7 +107,7 @@ export async function loadTabsFromIndexedDB(): Promise<StoredWorkspace | null> {
   }
 }
 
-type WorkspaceWrite = StoredWorkspace & { presentations: PerTabPresentationData };
+type WorkspaceWrite = StoredWorkspace & { presentations: PerTabPresentationData; writeId: string };
 
 export async function saveTabsToIndexedDB(payload: WorkspaceWrite): Promise<void> {
   const db = await openDb();
@@ -118,6 +126,7 @@ export async function saveTabsToIndexedDB(payload: WorkspaceWrite): Promise<void
           store.put(payload.activeTabId, ACTIVE);
           store.put(payload.presentations, DECKS);
           store.put(payload.revision + 1, REVISION);
+          store.put(payload.writeId, WRITE_ID);
         } catch (error) {
           failure = error;
           tx.abort();

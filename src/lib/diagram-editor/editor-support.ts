@@ -1,10 +1,8 @@
-import type { DiagramConnectionData, DiagramData, Slide } from "@/lib/types";
+import type { DiagramConnectionData, DiagramData } from "@/lib/types";
 import { isTimelineNodeType } from "@/lib/utils";
 import { stableDiagramConnectionId } from "@/lib/connection-order-utils";
 import { DEFAULT_CONNECTION_ANIMATION } from "@/lib/connection-animation";
 import { projectVisibleDiagram } from "@/lib/presentation-delta";
-import type { PresentationDeltaMode } from "@/lib/presentation-slide-chain";
-import { resolvePresentationSlideDiagrams } from "@/lib/presentation-slide-chain";
 import type { PaletteResource } from "@/components/editor/diagram-editor-types";
 
 /** Presentation strip: slow catch-up poll when debounce/interval missed (ms). */
@@ -90,6 +88,11 @@ export function withPresentationThumbnailThemeFingerprintTag(
   return `${diagramFingerprint}\u007FthumbBg:${theme}`;
 }
 
+/** Rebasing must keep hidden objects even when a later slide is the only one showing them. */
+export function diagramWithoutViewState({ viewState: _viewState, ...content }: DiagramData): DiagramData {
+  return content;
+}
+
 /**
  * Diagram slice for thumbnail fingerprint / debounce keys — visible layers only, no pan/zoom
  * (`viewState`). Panning persists viewState and toggles viewport culling without changing slide content.
@@ -97,9 +100,7 @@ export function withPresentationThumbnailThemeFingerprintTag(
 export function diagramForPresentationThumbnailFingerprint(
   diagramData: DiagramData,
 ): DiagramData {
-  const visible = projectVisibleDiagram(diagramData);
-  const { viewState: _viewState, ...content } = visible;
-  return content as DiagramData;
+  return diagramWithoutViewState(projectVisibleDiagram(diagramData));
 }
 
 /** Stable key for scheduling thumbnail capture after diagram edits (ignores viewState). */
@@ -121,27 +122,6 @@ export function buildPresentationThumbnailDiagramContentKey(
 
 /** Stable when `activeTab.diagramData` is missing (legacy / corrupt rows). A fresh `{}` each render caused presentation master `useEffect` to loop. */
 export const EMPTY_TAB_DIAGRAM_FALLBACK: DiagramData = { nodes: [], connections: [], groupings: [] };
-
-/** Union bounds for PNG export / thumbnails: one entry per deck slide (slide 0 = main). */
-export function buildPresentationUnionDiagramsForPngExport(args: {
-  tabDiagram: DiagramData;
-  presentationMaster: DiagramData | null;
-  deckSlides: Slide[];
-  activeSlideId: string | null;
-  draft: DiagramData | null;
-  layersFilteredBase: DiagramData;
-  presentationDeltaMode?: PresentationDeltaMode;
-}): DiagramData[] {
-  const master = projectVisibleDiagram(args.presentationMaster ?? args.tabDiagram);
-  const mode = args.presentationDeltaMode ?? 'master';
-  const resolved = resolvePresentationSlideDiagrams(master, args.deckSlides, mode);
-  return args.deckSlides.map((slide, slideIndex) => {
-    if (args.activeSlideId && slide.id === args.activeSlideId && args.draft) {
-      return projectVisibleDiagram(args.draft);
-    }
-    return projectVisibleDiagram(resolved[slideIndex]);
-  });
-}
 
 export async function waitTwoAnimationFrames(): Promise<void> {
   await new Promise<void>((resolve) => {

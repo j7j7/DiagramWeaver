@@ -134,6 +134,7 @@ import {
   presentationThumbnailCaptureBackground,
   buildPresentationThumbnailCaptureOptions,
   diagramForPresentationThumbnailFingerprint,
+  diagramWithoutViewState,
   withPresentationThumbnailThemeFingerprintTag,
 } from '@/lib/diagram-editor/editor-support';
 import { useTheme } from '@/components/theme-provider';
@@ -298,8 +299,8 @@ export default function DiagramEditor() {
   const presentationMasterFromTabSyncKeyRef = React.useRef<string | null>(null);
   /** Last `${deckId}:${slideId}` for which thumbnail fingerprint baseline was set (layout + hydration). */
   const presentationThumbFingerprintSlideKeyRef = React.useRef<string | null>(null);
-  /** Skip persisting slide delta while temporarily switching slides for multi-slide PNG export. */
-  const presentationPersistSuppressedForExportRef = React.useRef(false);
+  // Captures render a temporary diagram without navigating slides or altering the live draft.
+  const [exportDiagram, setExportDiagram] = React.useState<DiagramData | null>(null);
   const canvasTransformRef = React.useRef<{ x: number; y: number; k: number }>({ x: 0, y: 0, k: 1 });
   /** Tracks last slide we applied viewport for — avoids re-applying on every deck update; used when switching slides. */
   const prevPresentationSlideIdForViewportRef = React.useRef<string | null>(null);
@@ -693,7 +694,7 @@ export default function DiagramEditor() {
   React.useEffect(() => {
     canvasTransformRef.current = canvasTransform;
   }, [canvasTransform]);
-  const activePresentationSlides = activePresentationDeck?.slides ?? [];
+  const activePresentationSlides = React.useMemo(() => activePresentationDeck?.slides ?? [], [activePresentationDeck?.slides]);
   const activePresentationSlideDiagrams = React.useMemo(() => {
     const masterFull = presentationMasterDiagram ?? tabDiagramData;
     const mode = activePresentationDeck ? getPresentationDeltaMode(activePresentationDeck) : 'master';
@@ -706,46 +707,14 @@ export default function DiagramEditor() {
     activePresentationDeck?.id,
   ]);
 
-  /** Union-fit for thumbnails: active slide uses live draft so bounds match the canvas while editing. */
-  const activePresentationSlideDiagramsForThumbnailCapture = React.useMemo(() => {
-    const masterFull = presentationMasterDiagram ?? tabDiagramData;
-    const mode = activePresentationDeck ? getPresentationDeltaMode(activePresentationDeck) : 'master';
-    const baseResolved = resolvePresentationSlideDiagrams(masterFull, activePresentationSlides, mode);
-    return activePresentationSlides.map((slide, slideIndex) => {
-      if (
-        activePresentationSlideId &&
-        slide.id === activePresentationSlideId &&
-        presentationDraftDiagram
-      ) {
-        return projectVisibleDiagram(presentationDraftDiagram);
-      }
-      return baseResolved[slideIndex];
-    });
-  }, [
-    activePresentationSlides,
-    presentationMasterDiagram,
-    tabDiagramData,
-    activePresentationSlideId,
-    presentationDraftDiagram,
-    activePresentationDeck?.presentationDeltaMode,
-    activePresentationDeck?.id,
-  ]);
-
-  /** One diagram: current slide only — fit/zoom for PNG strip uses this slide's bounds, not a deck-wide union. */
+  /** Fit the current slide only, preferring its live draft while editing. */
   const presentationThumbnailFitUnionDiagrams = React.useMemo(() => {
-    if (!activePresentationSlideId || activePresentationSlides.length === 0) {
-      return [projectVisibleDiagram(presentationDraftDiagram ?? tabDiagramData)];
-    }
     const idx = activePresentationSlides.findIndex((s) => s.id === activePresentationSlideId);
-    if (idx < 0) {
-      return [projectVisibleDiagram(presentationDraftDiagram ?? tabDiagramData)];
-    }
-    const d = activePresentationSlideDiagramsForThumbnailCapture[idx];
-    return [projectVisibleDiagram(d ?? presentationDraftDiagram ?? tabDiagramData)];
+    return [projectVisibleDiagram(presentationDraftDiagram ?? activePresentationSlideDiagrams[idx] ?? tabDiagramData)];
   }, [
     activePresentationSlideId,
     activePresentationSlides,
-    activePresentationSlideDiagramsForThumbnailCapture,
+    activePresentationSlideDiagrams,
     presentationDraftDiagram,
     tabDiagramData,
   ]);
@@ -763,18 +732,16 @@ export default function DiagramEditor() {
     if (!isPrimaryPresentationSlideActive) return;
     if (!activePresentationDeckId || activePresentationSlides.length === 0) {
       presentationPrevBaseJsonRef.current = JSON.stringify(
-        diagramForPresentationThumbnailFingerprint(tabDiagramData),
+        diagramWithoutViewState(tabDiagramData),
       );
       return;
     }
-    const nextJson = JSON.stringify(
-      diagramForPresentationThumbnailFingerprint(tabDiagramData),
-    );
+    const newMaster = diagramWithoutViewState(tabDiagramData);
+    const nextJson = JSON.stringify(newMaster);
     const prevJson = presentationPrevBaseJsonRef.current;
     if (prevJson !== null && prevJson !== nextJson) {
       try {
         const oldMaster = JSON.parse(prevJson) as DiagramData;
-        const newMaster = diagramForPresentationThumbnailFingerprint(tabDiagramData);
         setPresentationDecks((prev) =>
           prev.map((deck) => {
             if (deck.id !== activePresentationDeckId) return deck;
@@ -841,19 +808,6 @@ export default function DiagramEditor() {
     if (!pid || activePresentationSlideId !== null) return;
     setActivePresentationSlideId(pid);
   }, [activePresentationDeckId, presentationDecks, activePresentationSlideId]);
-
-  const presentationPlayerSlides = React.useMemo(() => activePresentationSlides, [activePresentationSlides]);
-  const presentationPlayerSlideDiagrams = React.useMemo(() => {
-    const masterFull = presentationMasterDiagram ?? tabDiagramData;
-    const mode = activePresentationDeck ? getPresentationDeltaMode(activePresentationDeck) : 'master';
-    return resolvePresentationSlideDiagrams(masterFull, activePresentationSlides, mode);
-  }, [
-    activePresentationSlides,
-    presentationMasterDiagram,
-    tabDiagramData,
-    activePresentationDeck?.presentationDeltaMode,
-    activePresentationDeck?.id,
-  ]);
 
   // Refresh key to force canvas re-render
   const [canvasRefreshKey, setCanvasRefreshKey] = React.useState(0);
@@ -1063,7 +1017,7 @@ export default function DiagramEditor() {
         }
         // Prevent master-rebase effect from treating undo diagram restore as an edit.
         presentationPrevBaseJsonRef.current = JSON.stringify(
-          diagramForPresentationThumbnailFingerprint(snapshot.diagram),
+          diagramWithoutViewState(snapshot.diagram),
         );
 
         const connections = snapshot.diagram.connections || [];
@@ -1112,9 +1066,11 @@ export default function DiagramEditor() {
   const onDiagramHistoryEntryCommitted = React.useCallback(() => {
     editorUndoChronologyRef.current.push('diagram');
     editorRedoChronologyRef.current = [];
+    presentationStructuralRedoStackRef.current = [];
+    setPresentationStructuralRedoDepth(0);
   }, []);
 
-  const { history, historyIndex, undo: undoDiagramHistory, redo: redoDiagramHistory, updateHistory, flushHistory, suppressHistoryPushes, jumpToHistoryIndex: jumpToDiagramHistoryIndex } = useDiagramEditorHistory({
+  const { history, historyIndex, undo: undoDiagramHistory, redo: redoDiagramHistory, updateHistory, syncAfterSlideChange, jumpToHistoryIndex: jumpToDiagramHistoryIndex } = useDiagramEditorHistory({
     activeTabId,
     activeTab,
     diagramData,
@@ -1164,6 +1120,8 @@ export default function DiagramEditor() {
   ]);
 
   const pushPresentationStructuralUndo = React.useCallback(() => {
+    // Commit any canvas edit still waiting for the history debounce first.
+    updateHistory();
     presentationStructuralUndoStackRef.current.push(captureCurrentPresentationRestorePoint());
     if (presentationStructuralUndoStackRef.current.length > 20) {
       presentationStructuralUndoStackRef.current.shift();
@@ -1171,11 +1129,11 @@ export default function DiagramEditor() {
     presentationStructuralRedoStackRef.current = [];
     editorUndoChronologyRef.current.push('structural');
     editorRedoChronologyRef.current = [];
-    // Deck updates would otherwise debounce-push canvas history for the same op.
-    suppressHistoryPushes(1500);
+    syncAfterSlideChange(true);
+    updateActiveTab({ hasUnsavedPresentations: true });
     setPresentationStructuralUndoDepth(presentationStructuralUndoStackRef.current.length);
     setPresentationStructuralRedoDepth(0);
-  }, [captureCurrentPresentationRestorePoint, suppressHistoryPushes]);
+  }, [captureCurrentPresentationRestorePoint, syncAfterSlideChange, updateActiveTab, updateHistory]);
 
   const applyPresentationRestorePoint = React.useCallback(
     (point: PresentationRestorePoint) => {
@@ -1202,10 +1160,11 @@ export default function DiagramEditor() {
         presentationSlideCanvasKeyRef.current = `${activeTabId}:${point.activeDeckId}:${point.activeSlideId}`;
       }
       presentationPrevBaseJsonRef.current = JSON.stringify(
-        diagramForPresentationThumbnailFingerprint(restoredTab),
+        diagramWithoutViewState(restoredTab),
       );
       presentationMasterFromTabSyncKeyRef.current = null;
 
+      syncAfterSlideChange(false);
       flushSync(() => {
         setPresentationDecks(decks);
         setActivePresentationDeckId(point.activeDeckId);
@@ -1219,13 +1178,12 @@ export default function DiagramEditor() {
         });
         setSelectedItem(null);
       });
-      // Keep canvas history tip aligned without inventing a new undo step.
-      suppressHistoryPushes(1500);
     },
-    [activeTabId, updateActiveTab, setSelectedItem, suppressHistoryPushes],
+    [activeTabId, updateActiveTab, setSelectedItem, syncAfterSlideChange],
   );
 
   const undo = React.useCallback(() => {
+    updateHistory();
     const chronology = editorUndoChronologyRef.current;
     while (chronology.length > 0) {
       const kind = chronology.pop()!;
@@ -1262,9 +1220,10 @@ export default function DiagramEditor() {
     if (undoDiagramHistory()) {
       editorRedoChronologyRef.current.push('diagram');
     }
-  }, [captureCurrentPresentationRestorePoint, applyPresentationRestorePoint, undoDiagramHistory]);
+  }, [captureCurrentPresentationRestorePoint, applyPresentationRestorePoint, undoDiagramHistory, updateHistory]);
 
   const redo = React.useCallback(() => {
+    updateHistory();
     const chronology = editorRedoChronologyRef.current;
     while (chronology.length > 0) {
       const kind = chronology.pop()!;
@@ -1300,7 +1259,7 @@ export default function DiagramEditor() {
     if (redoDiagramHistory()) {
       editorUndoChronologyRef.current.push('diagram');
     }
-  }, [captureCurrentPresentationRestorePoint, applyPresentationRestorePoint, redoDiagramHistory]);
+  }, [captureCurrentPresentationRestorePoint, applyPresentationRestorePoint, redoDiagramHistory, updateHistory]);
 
   const canUndo = presentationStructuralUndoDepth > 0 || historyIndex > 0;
   const canRedo =
@@ -1439,9 +1398,6 @@ export default function DiagramEditor() {
 
   const displayDiagramData = layerAnimation.animatingDiagramData ?? layers.filteredDiagramData ?? currentDiagramData;
 
-  const diagramDataForExportLayersRef = React.useRef<DiagramData>(currentDiagramData);
-  diagramDataForExportLayersRef.current = layers.filteredDiagramData ?? currentDiagramData;
-
   const { handleExportPng, handleExportPngSelection, handleExportGif, handleExport } = createDiagramExportHandlers({
     editorRef,
     toast: toast as DiagramEditorToastFn,
@@ -1451,14 +1407,11 @@ export default function DiagramEditor() {
     activeDiagramStack,
     activePresentationDeckId,
     presentationDecks,
-    presentationPersistSuppressedForExportRef,
+    setExportDiagram,
     activePresentationSlideId,
-    setActivePresentationSlideId,
     presentationDraftDiagram,
-    setPresentationDraftDiagram,
     tabDiagramData,
     presentationMasterDiagram,
-    diagramDataForExportLayersRef,
   });
 
   usePresentationTabSwitchSync({
@@ -1571,12 +1524,17 @@ export default function DiagramEditor() {
         if (!vs) return;
         // A different tab (including the tutorial) may now own the live canvas.
         // Apply the viewport to the latest contents of the tab that was panned.
-        updateTab(activeTabId, ({ diagramData }) => ({
-          diagramData: updateDiagramAtStack(diagramData, activeDiagramStack, () => ({
-            ...getDiagramAtStack(diagramData, activeDiagramStack),
-            viewState: vs,
-          })),
-        }));
+        updateTab(activeTabId, ({ diagramData }) => {
+          const current = getDiagramAtStack(diagramData, activeDiagramStack);
+          // Mounting the canvas at its implicit default is not an edit.
+          if (!current.viewState && vs.x === 0 && vs.y === 0 && vs.k === 1) return {};
+          return {
+            diagramData: updateDiagramAtStack(diagramData, activeDiagramStack, () => ({
+              ...current,
+              viewState: vs,
+            })),
+          };
+        });
       }, VIEW_STATE_DEBOUNCE_MS);
     }
   }, [
@@ -2753,7 +2711,6 @@ export default function DiagramEditor() {
   ]);
 
   React.useEffect(() => {
-    if (presentationPersistSuppressedForExportRef.current) return;
     if (!activePresentationDeckId || !activePresentationSlideId) return;
     if (
       activePresentationPrimarySlideId &&
@@ -2788,12 +2745,9 @@ export default function DiagramEditor() {
     presentationThumbnailFitUnionDiagrams,
     presentationDeckIdentityKey,
     setPresentationDecks,
-    setActivePresentationDeckId,
-    setActivePresentationSlideId,
-    setPresentationDraftDiagram,
     canvasGeometryInteractionActive,
     presentationThumbnailInteractionRef,
-    presentationThumbnailUpdatesEnabled,
+    presentationThumbnailUpdatesEnabled: presentationThumbnailUpdatesEnabled && !exportDiagram,
     onPresentationThumbnailGeneratingChange: setPresentationThumbnailGenerating,
   });
 
@@ -5233,6 +5187,7 @@ export default function DiagramEditor() {
           }),
         );
         setActivePresentationSlideId(slideId);
+        setPresentationDraftDiagram(diagramData);
         setSelectedPresentationSlideIds(new Set());
       });
       toast({ title: 'Snapshot Added', description: 'Captured after the current slide; later slides shifted.' });
@@ -5260,6 +5215,7 @@ export default function DiagramEditor() {
     activePresentationSlideId,
     captureOutgoingSlideThumbnailIfNeeded,
     capturePresentationSlidePayload,
+    diagramData,
     pushPresentationStructuralUndo,
     toast,
   ]);
@@ -5339,6 +5295,7 @@ export default function DiagramEditor() {
           }),
         );
         setActivePresentationSlideId(slideId);
+        setPresentationDraftDiagram(blankDiagram);
         setSelectedPresentationSlideIds(new Set());
       });
       toast({ title: 'Blank slide added', description: 'Inserted after the current slide.' });
@@ -5447,7 +5404,6 @@ export default function DiagramEditor() {
         setActivePresentationSlideId(result.newSlideId);
         setSelectedPresentationSlideIds(new Set());
         setPresentationDraftDiagram(safeClone(payload.diagram));
-        updateActiveTab({ hasUnsavedPresentations: true });
       });
       toast({ title: 'Slide pasted', description: 'Inserted after the current slide.' });
     } catch (error) {
@@ -5463,7 +5419,6 @@ export default function DiagramEditor() {
     tabDiagramData,
     captureOutgoingSlideThumbnailIfNeeded,
     pushPresentationStructuralUndo,
-    updateActiveTab,
     toast,
   ]);
 
@@ -5494,13 +5449,11 @@ export default function DiagramEditor() {
           };
         }),
       );
-      updateActiveTab({ hasUnsavedPresentations: true });
     },
     [
       activePresentationDeckId,
       presentationDecks,
       pushPresentationStructuralUndo,
-      updateActiveTab,
     ],
   );
 
@@ -5575,7 +5528,6 @@ export default function DiagramEditor() {
       setActivePresentationSlideId(nextActiveSlideId);
       setSelectedPresentationSlideIds(new Set());
       setPresentationDraftDiagram(nextDraft);
-      updateActiveTab({ hasUnsavedPresentations: true });
     });
 
     if (activeTabId) {
@@ -5600,7 +5552,6 @@ export default function DiagramEditor() {
     presentationDraftDiagram,
     tabDiagramData,
     pushPresentationStructuralUndo,
-    updateActiveTab,
     toast,
   ]);
 
@@ -5735,10 +5686,11 @@ export default function DiagramEditor() {
     presentationReorderPrimarySlotIdRef.current = null;
     presentationReorderGestureUndoPushedRef.current = false;
     if (dirty && live && pid) {
+      syncAfterSlideChange(false);
       commitPresentationSlideOrder(live, pid);
     }
     presentationReorderPreSlidesRef.current = null;
-  }, [commitPresentationSlideOrder]);
+  }, [commitPresentationSlideOrder, syncAfterSlideChange]);
 
   const handleMovePresentationSlide = React.useCallback(
     (fromIndex: number, toIndex: number) => {
@@ -5768,6 +5720,8 @@ export default function DiagramEditor() {
       if (!presentationReorderGestureUndoPushedRef.current) {
         pushPresentationStructuralUndo();
         presentationReorderGestureUndoPushedRef.current = true;
+      } else {
+        syncAfterSlideChange(false);
       }
 
       const nextSlides = [...live];
@@ -5792,6 +5746,7 @@ export default function DiagramEditor() {
       activePresentationDeckId,
       presentationDecks,
       setPresentationDecks,
+      syncAfterSlideChange,
       pushPresentationStructuralUndo,
     ],
   );
@@ -5859,16 +5814,16 @@ export default function DiagramEditor() {
   }, [activePresentationSlides, activePresentationSlideId, handleSelectPresentationSlide]);
 
   const handleEnterPresentationPlayMode = React.useCallback(() => {
-    if (presentationPlayerSlides.length === 0) return;
+    if (activePresentationSlides.length === 0) return;
     let idx = 0;
     if (activePresentationSlideId) {
-      const found = presentationPlayerSlides.findIndex((s) => s.id === activePresentationSlideId);
+      const found = activePresentationSlides.findIndex((s) => s.id === activePresentationSlideId);
       if (found >= 0) idx = found;
     }
     setPresentationPlayerIndex(idx);
     setPresentationPlayerSessionKey((k) => k + 1);
     setPresentationPlayerOpen(true);
-  }, [presentationPlayerSlides, activePresentationSlideId]);
+  }, [activePresentationSlides, activePresentationSlideId]);
 
   const toggleJsonPanel = () => {
     const newState = !jsonPanelOpen;
@@ -6081,7 +6036,7 @@ export default function DiagramEditor() {
         layerAnimationsEnabled={layerAnimationsEnabled}
         setLayerAnimationsEnabled={setLayerAnimationsEnabled}
         layerAnimation={layerAnimation}
-        displayDiagramData={displayDiagramData}
+        displayDiagramData={exportDiagram ?? displayDiagramData}
         handleToggleLayerVisibility={handleToggleLayerVisibility}
         canvasTransform={canvasTransform}
         setCanvasTransform={setCanvasTransform}
@@ -6197,8 +6152,8 @@ export default function DiagramEditor() {
         handlePreviousPresentationSlide={handlePreviousPresentationSlide}
         handleNextPresentationSlide={handleNextPresentationSlide}
         handleEnterPresentationPlayMode={handleEnterPresentationPlayMode}
-        presentationPlayerSlides={presentationPlayerSlides}
-        presentationPlayerSlideDiagrams={presentationPlayerSlideDiagrams}
+        presentationPlayerSlides={activePresentationSlides}
+        presentationPlayerSlideDiagrams={activePresentationSlideDiagrams}
         presentationPlayerOpen={presentationPlayerOpen}
         setPresentationPlayerOpen={setPresentationPlayerOpen}
         presentationPlayerSessionKey={presentationPlayerSessionKey}

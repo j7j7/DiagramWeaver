@@ -1,8 +1,7 @@
-import { buildBaseNodeMap, type CompactDeckV2, type CompactSlideV2 } from '@/lib/diagram-editor/editor-support';
+import { buildBaseNodeMap, safeClone, type CompactDeckV2, type CompactSlideV2 } from '@/lib/diagram-editor/editor-support';
 import type { DiagramConnectionData, DiagramData, DiagramDelta, PresentationDeck, Slide } from '@/lib/types';
 import { ensureConnectionIds } from '@/lib/connection-order-utils';
-import { PresentationDeckListSchema } from '@/lib/schemas';
-import { projectVisibleDiagram } from '@/lib/presentation-delta';
+import { DiagramConnectionDataSchema, PresentationDeckListSchema } from '@/lib/schemas';
 import { createPresentationPrimarySlide, migratePresentationDecks } from '@/lib/presentation-primary-slide';
 import { migratePresentationDeckToMaster } from '@/lib/presentation-slide-chain';
 
@@ -16,29 +15,23 @@ export function slideNeedsPresentationThumbnailSnapshot(snapshotImage?: string |
   return !snapshotImage.startsWith('data:image/png');
 }
 
-function safeClone<T>(value: T): T {
-  if (value === undefined) return value;
-
-  if (typeof structuredClone === 'function') {
-    try {
-      return structuredClone(value);
-    } catch {
-      // Fall back to JSON cloning for plain serializable data.
+function resolveRefs<T>(
+  context: string,
+  inline: T[] | undefined,
+  index: number | undefined,
+  table: T[][] | undefined,
+): T[] | undefined {
+  if (index !== undefined) {
+    if (inline !== undefined) throw new Error(`${context}: use either inline values or a table index.`);
+    if (!Number.isInteger(index) || index < 0 || !Array.isArray(table) || !Array.isArray(table[index])) {
+      throw new Error(`${context}: invalid table index ${JSON.stringify(index)} or missing row.`);
     }
+    return table[index];
   }
-
-  const serialized = JSON.stringify(value);
-  if (serialized === undefined) return value;
-  return JSON.parse(serialized) as T;
-}
-
-function expandNodeIdsToNodes(ids: string[], baseNodeMap: ReturnType<typeof buildBaseNodeMap>): DiagramData['nodes'] {
-  const expanded: DiagramData['nodes'] = [];
-  for (const id of ids) {
-    const node = baseNodeMap.get(id);
-    if (node) expanded.push(safeClone(node));
+  if (inline !== undefined && !Array.isArray(inline)) {
+    throw new Error(`${context}: expected an array.`);
   }
-  return expanded;
+  return inline;
 }
 
 function expandVisibleLayerIdsToLayers(
@@ -83,9 +76,8 @@ export function extractEmbeddedPresentations(
   const compactRaw = raw.presentations;
   if (compactRaw?.v === 2 && Array.isArray(compactRaw.d)) {
     const now = Date.now();
-    const baseForPresentationExpansion = projectVisibleDiagram(baseDiagram);
-
-    const baseNodeMap = buildBaseNodeMap(baseForPresentationExpansion);
+    const baseNodeMap = buildBaseNodeMap(baseDiagram);
+    const baseLayerIds = new Set(baseDiagram.layers?.layers.map(layer => layer.id));
     const hydratedDecks: PresentationDeck[] = (compactRaw.d as CompactDeckV2[]).map((rawDeck, deckIndex) => {
       const deck = (rawDeck && typeof rawDeck === 'object' ? rawDeck : {}) as CompactDeckV2;
       const slidesRaw = Array.isArray(deck.s) ? deck.s : [];
@@ -110,48 +102,45 @@ export function extractEmbeddedPresentations(
           })
           .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-        const deckNodeTable = Array.isArray(deck.tn) ? deck.tn : [];
-        const deckLayerTable = Array.isArray(deck.tl) ? deck.tl : [];
-        const deckConnectionTable = Array.isArray(deck.tc) ? deck.tc : [];
-        const nodeIdsFromRefs = Array.isArray(slide.r?.n)
-          ? slide.r?.n
-          : typeof slide.r?.ni === 'number' && slide.r.ni >= 0
-            ? deckNodeTable[slide.r.ni]
-            : undefined;
-
-        if (nodeIdsFromRefs && Array.isArray(nodeIdsFromRefs)) {
-          operations.push({
-            op: 'replace',
-            path: '/nodes',
-            value: expandNodeIdsToNodes(nodeIdsFromRefs, baseNodeMap),
+        const context = `Invalid presentation deck ${deckIndex + 1}, slide ${slideIndex + 1}`;
+        const refs = slide.r;
+        if (refs !== undefined && (!refs || typeof refs !== 'object' || Array.isArray(refs))) {
+          throw new Error(`${context}: expected a reference object.`);
+        }
+        const nodeIds = resolveRefs(`${context} node reference`, refs?.n, refs?.ni, deck.tn);
+        if (nodeIds) {
+          const nodes = nodeIds.map(id => {
+            const node = baseNodeMap.get(id);
+            if (!node) throw new Error(`${context}: unknown node ID ${JSON.stringify(id)}.`);
+            return safeClone(node);
           });
+          operations.push({ op: 'replace', path: '/nodes', value: nodes });
         }
 
-        const layerIdsFromRefs = Array.isArray(slide.r?.l)
-          ? slide.r?.l
-          : typeof slide.r?.li === 'number' && slide.r.li >= 0
-            ? deckLayerTable[slide.r.li]
-            : undefined;
-
-        if (layerIdsFromRefs && Array.isArray(layerIdsFromRefs) && baseForPresentationExpansion.layers?.layers) {
+        const layerIds = resolveRefs(`${context} layer reference`, refs?.l, refs?.li, deck.tl);
+        if (layerIds) {
+          for (const id of layerIds) {
+            if (!baseLayerIds.has(id)) throw new Error(`${context}: unknown layer ID ${JSON.stringify(id)}.`);
+          }
           operations.push({
             op: 'replace',
             path: '/layers/layers',
-            value: expandVisibleLayerIdsToLayers(layerIdsFromRefs, baseForPresentationExpansion),
+            value: expandVisibleLayerIdsToLayers(layerIds, baseDiagram),
           });
         }
 
-        const connectionsFromRefs = Array.isArray(slide.r?.c)
-          ? slide.r?.c
-          : typeof slide.r?.ci === 'number' && slide.r.ci >= 0
-            ? deckConnectionTable[slide.r.ci]
-            : undefined;
-
-        if (connectionsFromRefs && Array.isArray(connectionsFromRefs)) {
+        const connections = resolveRefs(`${context} connection reference`, refs?.c, refs?.ci, deck.tc);
+        if (connections) {
+          for (const [i, connection] of connections.entries()) {
+            const result = DiagramConnectionDataSchema.safeParse(connection);
+            if (!result.success) {
+              throw new Error(`${context}: invalid connection ${i + 1}. ${result.error.message}`);
+            }
+          }
           operations.push({
             op: 'replace',
             path: '/connections',
-            value: ensureConnectionIds(connectionsFromRefs as DiagramConnectionData[]),
+            value: ensureConnectionIds(connections as DiagramConnectionData[]),
           });
         }
 
@@ -197,10 +186,9 @@ export function extractEmbeddedPresentations(
         ? (hydratedDecks[compactRaw.ai]?.id ?? hydratedDecks[0]?.id ?? null)
         : (hydratedDecks[0]?.id ?? null);
 
-    const baseVisible = baseForPresentationExpansion;
     const decksAfterUnified = migratePresentationDecks(hydratedDecks);
     return {
-      decks: decksAfterUnified.map((d) => migratePresentationDeckToMaster(d, baseVisible)),
+      decks: decksAfterUnified.map((d) => migratePresentationDeckToMaster(d, baseDiagram)),
       activeDeckId,
     };
   }
@@ -219,10 +207,9 @@ export function extractEmbeddedPresentations(
   }));
 
   const activeDeckId = raw.presentations?.activeDeckId ?? hydratedDecks[0]?.id ?? null;
-  const baseVisible = projectVisibleDiagram(baseDiagram);
   const decksAfterUnified = migratePresentationDecks(hydratedDecks);
   return {
-    decks: decksAfterUnified.map((d) => migratePresentationDeckToMaster(d, baseVisible)),
+    decks: decksAfterUnified.map((d) => migratePresentationDeckToMaster(d, baseDiagram)),
     activeDeckId,
   };
 }

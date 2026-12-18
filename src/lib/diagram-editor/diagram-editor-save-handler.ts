@@ -16,7 +16,6 @@ import type {
   CompactAnimationStateV2,
 } from "@/lib/diagram-editor/editor-support";
 import { stripPresentationImagesForHistory } from "@/lib/editor-history-snapshot";
-import { projectVisibleDiagram } from "@/lib/presentation-delta";
 import type { TabState } from "@/hooks/use-diagram-tabs";
 import type { DiagramEditorToastFn } from "@/components/editor/diagram-editor-inner-props";
 import { prepareDiagramDataForJsonExport } from "@/lib/user-defined-objects";
@@ -78,18 +77,27 @@ export function createDiagramSaveHandler({
     const presentation = getPresentationForTab(targetTabId);
     const presentationDecks = presentation?.decks ?? [];
     const activePresentationDeckId = presentation?.activeDeckId;
-    const baseForPresentationCompression = projectVisibleDiagram(
-      presentation?.masterDiagram ?? targetTab.diagramData,
-    );
-    const baseNodeMap = buildBaseNodeMap(baseForPresentationCompression);
+    // References must resolve against the exact diagram in this file, including hidden layers.
+    const diagramToSave = prepareDiagramDataForJsonExport(ensureDiagramLayersPersisted(targetTab.diagramData));
+    const baseNodeMap = buildBaseNodeMap(diagramToSave);
 
     const compactDecks: CompactDeckV2[] = presentationDecks.map((deck) => {
       const rawSlides: CompactSlideV2[] = deck.slides.map((slide, index) => {
         const compactRefs: CompactSlideV2["r"] = {};
         const compactOps: CompactOperation[] = [];
 
-        for (const operation of slide.diagramDelta.operations || []) {
-          if (operation.op === "replace" && operation.path === "/nodes") {
+        // The reader appends compact references after ordinary operations. Only the
+        // last edit of a branch can move there without overriding a later edit.
+        const operations = slide.diagramDelta.operations || [];
+        const lastEdit = new Map<string, number>();
+        operations.forEach(({ path }, i) => {
+          const [branch] = path.replace(/^\//, "").split("/", 1);
+          if (branch) lastEdit.set(branch, i);
+          else lastEdit.clear(); // root replacement
+        });
+
+        for (const [i, operation] of operations.entries()) {
+          if (i === lastEdit.get("nodes") && operation.op === "replace" && operation.path === "/nodes") {
             const compressedIds = canCompressNodeReplaceToIds(operation.value, baseNodeMap);
             if (compressedIds) {
               compactRefs.n = compressedIds;
@@ -97,10 +105,10 @@ export function createDiagramSaveHandler({
             }
           }
 
-          if (operation.op === "replace" && operation.path === "/layers/layers") {
+          if (i === lastEdit.get("layers") && operation.op === "replace" && operation.path === "/layers/layers") {
             const compressedVisibleLayerIds = canCompressLayerReplaceToVisibleIds(
               operation.value,
-              baseForPresentationCompression.layers,
+              diagramToSave.layers,
             );
             if (compressedVisibleLayerIds) {
               compactRefs.l = compressedVisibleLayerIds;
@@ -109,6 +117,7 @@ export function createDiagramSaveHandler({
           }
 
           if (
+            i === lastEdit.get("connections") &&
             operation.op === "replace" &&
             operation.path === "/connections" &&
             Array.isArray(operation.value)
@@ -190,7 +199,7 @@ export function createDiagramSaveHandler({
       : -1;
 
     const dataToSave: DiagramJsonWithPresentations = {
-      ...prepareDiagramDataForJsonExport(ensureDiagramLayersPersisted(targetTab.diagramData)),
+      ...diagramToSave,
       presentations: {
         v: 2,
         ai: activeDeckIndex >= 0 ? activeDeckIndex : undefined,

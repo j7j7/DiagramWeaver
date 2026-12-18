@@ -192,7 +192,7 @@ Composite **card** nodes (`generic.card.*`) from the Generic palette—structure
 - **Examples**: File → Examples → Mermaid Simple / Mermaid Complex / Mermaid Class Diagram / Mermaid Sequence Diagram
 - **Validation**: `npm run validate-mermaid` (CLI script over `public/examples/*.mmd`)
 
-See `docs/MERMAID-IMPORT.md` for full syntax and mapping.
+See the [Mermaid examples](public/examples/) and [parser and layout guide](docs/functional.md#mermaid).
 
 ### Export & Persistence
 
@@ -209,7 +209,7 @@ See `docs/MERMAID-IMPORT.md` for full syntax and mapping.
 - **Playback controls**: Fullscreen player includes **previous/next** slide controls (minimal chrome when the toolbar is hidden)
 - **Connection transitions**: Appearing and disappearing connections **fade** (opacity-only—no vertical slide); anchor spreading stays stable when connections **swap direction** on a shared edge or **fade out** while others persist
 - **Emphasis**: Slide transitions reveal or move diagram elements between slides; pair them with **Effects** highlight glow on nodes (optional stagger across the slide) and **connection animations** so presentations can progressively spotlight structure and flows—without replacing spoken narrative
-- **Docs**: See `docs/PRESENTATION-MODE.md` for the data model and behavior
+- The [presentation module guide](docs/functional.md#presentation-slides-as-deltas) explains how the editor stores and resolves slides.
 
 ### Viewer
 
@@ -356,8 +356,6 @@ DiagramWeaver is designed with accessibility in mind and follows WCAG 2.1 Level 
 - **Color Contrast**: Colors meet WCAG AA contrast requirements
 - **Error Messages**: Clear error feedback for invalid operations
 - **Skip Links**: (Future enhancement) For keyboard navigation to main content
-
-For detailed accessibility audit results, see [`docs/ACCESSIBILITY_AUDIT_REPORT.md`](docs/ACCESSIBILITY_AUDIT_REPORT.md).
 
 ## Development
 

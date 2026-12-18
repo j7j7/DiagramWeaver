@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DiagramData } from "@/lib/types";
 import type { TabState } from "@/hooks/use-diagram-tabs";
 import type { SelectedItem } from "@/components/editor/diagram-editor-types";
@@ -11,11 +11,6 @@ import {
   type EditorHistoryPresentationSlice,
   type ParsedEditorHistorySnapshot,
 } from "@/lib/editor-history-snapshot";
-
-export interface EditorHistoryCommitInput {
-  diagram: DiagramData;
-  presentation?: EditorHistoryPresentationSlice | null;
-}
 
 export interface UseDiagramEditorHistoryParams {
   activeTabId: string | null;
@@ -77,10 +72,11 @@ export function useDiagramEditorHistory({
   onHistoryEntryCommittedRef.current = onHistoryEntryCommitted;
   const restoringIndexRef = useRef<number | null>(null);
   /** Structural slide operations have their own undo stack. */
-  const suppressHistoryPushUntilRef = useRef(0);
+  const pendingSlideChange = useRef<{ decks: EditorHistoryPresentationSlice['decks'] | undefined; branch: boolean } | null>(null);
+  const [slideSync, setSlideSync] = useState<{ branch: boolean } | null>(null);
   const historyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const syncCurrentHistorySlot = useCallback(() => {
+  const syncCurrentHistorySlot = useCallback((branch = false) => {
     const tabId = activeTabIdRef.current;
     if (!tabId || !activeTabRef.current) return;
     const jsonString = serializeEditorHistorySnapshot({
@@ -88,10 +84,9 @@ export function useDiagramEditorHistory({
       presentation: presentationReadyRef.current ? presentationRef.current : null,
     });
     const { history: stack, index } = historyRef.current;
-    if (!stack.length || stack[index] === jsonString) return;
-    const next = stack.slice();
+    if (!stack.length || (stack[index] === jsonString && (!branch || index === stack.length - 1))) return;
+    const next = branch ? stack.slice(0, index + 1) : stack.slice();
     next[index] = jsonString;
-    // Replace tip only — do not truncate redo entries after undo.
     historyRef.current = { history: next, index };
     setHistoryRef(tabId, historyRef.current);
     updateActiveTab({ history: next, historyIndex: index });
@@ -99,7 +94,7 @@ export function useDiagramEditorHistory({
 
   const beginApplyingHistory = useCallback((index: number) => {
     restoringIndexRef.current = index;
-    suppressHistoryPushUntilRef.current = 0;
+    pendingSlideChange.current = null;
     if (historyTimeoutRef.current) {
       clearTimeout(historyTimeoutRef.current);
       historyTimeoutRef.current = null;
@@ -135,20 +130,26 @@ export function useDiagramEditorHistory({
     };
   }, [activeTabId, getHistoryRef]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: tab switch only
 
-  const buildSnapshotString = useCallback((override?: EditorHistoryCommitInput) => {
-    const diagram = override?.diagram ?? diagramDataRef.current;
-    const hasExplicitPresentation =
-      !!override && Object.prototype.hasOwnProperty.call(override, "presentation");
-    const presentationSlice = hasExplicitPresentation
-      ? (override.presentation ?? null)
-      : presentationReadyRef.current
-        ? presentationRef.current
-        : null;
-    return serializeEditorHistorySnapshot({
-      diagram,
-      presentation: presentationSlice,
-    });
+  // Slide structure has its own undo stack. Sync only the corresponding
+  // deck change, so the very next canvas edit always gets a separate step.
+  const syncAfterSlideChange = useCallback((branch: boolean) => {
+    pendingSlideChange.current = { decks: presentationRef.current?.decks, branch };
+    if (historyTimeoutRef.current) clearTimeout(historyTimeoutRef.current);
   }, []);
+
+  useLayoutEffect(() => {
+    const pending = pendingSlideChange.current;
+    if (!pending || pending.decks === presentation?.decks) return;
+    pendingSlideChange.current = null;
+    // Batch with the outgoing slide's viewport update in the same layout pass.
+    setSlideSync({ branch: pending.branch });
+  }, [presentation?.decks]);
+
+  useEffect(() => {
+    if (!slideSync) return;
+    syncCurrentHistorySlot(slideSync.branch);
+    setSlideSync(null);
+  }, [slideSync, syncCurrentHistorySlot]);
 
   const commitSnapshotString = useCallback(
     (jsonString: string) => {
@@ -189,13 +190,12 @@ export function useDiagramEditorHistory({
   );
 
   const updateHistory = useCallback(() => {
-    if (isDraggingRef.current) return;
-    if (Date.now() < suppressHistoryPushUntilRef.current) {
-      syncCurrentHistorySlot();
-      return;
-    }
-    commitSnapshotString(buildSnapshotString());
-  }, [buildSnapshotString, commitSnapshotString, syncCurrentHistorySlot]);
+    if (isDraggingRef.current || pendingSlideChange.current) return;
+    commitSnapshotString(serializeEditorHistorySnapshot({
+      diagram: diagramDataRef.current,
+      presentation: presentationReadyRef.current ? presentationRef.current : null,
+    }));
+  }, [commitSnapshotString]);
 
   const presentationHistoryKey = presentationReady
     ? serializeEditorHistorySnapshot({
@@ -273,44 +273,11 @@ export function useDiagramEditorHistory({
     [activeTabId, beginApplyingHistory, persistHistoryState, setSelectedItem, onApplyHistorySnapshot],
   );
 
-  /** Tip-sync only for a while (e.g. after structural slide ops that have their own undo stack). */
-  const suppressHistoryPushes = useCallback((durationMs = 1000) => {
-    suppressHistoryPushUntilRef.current = Date.now() + durationMs;
-    if (historyTimeoutRef.current) {
-      clearTimeout(historyTimeoutRef.current);
-      historyTimeoutRef.current = null;
-    }
-  }, []);
-
-  /** Commit the current (or explicit) diagram/presentation into history immediately. */
-  const flushHistory = useCallback(
-    (override?: EditorHistoryCommitInput) => {
-      if (historyTimeoutRef.current) {
-        clearTimeout(historyTimeoutRef.current);
-        historyTimeoutRef.current = null;
-      }
-      if (isDraggingRef.current && !override) return;
-      // Structural slide ops pass an explicit override and must always push.
-      if (override) {
-        suppressHistoryPushUntilRef.current = 0;
-        commitSnapshotString(buildSnapshotString(override));
-        return;
-      }
-      if (Date.now() < suppressHistoryPushUntilRef.current) {
-        syncCurrentHistorySlot();
-        return;
-      }
-      commitSnapshotString(buildSnapshotString());
-    },
-    [buildSnapshotString, commitSnapshotString, syncCurrentHistorySlot],
-  );
-
   return {
     history,
     historyIndex,
     updateHistory,
-    flushHistory,
-    suppressHistoryPushes,
+    syncAfterSlideChange,
     jumpToHistoryIndex,
     undo,
     redo,

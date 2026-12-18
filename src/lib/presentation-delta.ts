@@ -90,10 +90,8 @@ function buildDeltaRecursive(
 
 function normalizePath(path: string): string[] {
   if (!path || path === '/') return [];
-  return path
-    .split('/')
-    .filter(Boolean)
-    .map((segment) => unescapePathSegment(segment));
+  // Only the leading slash is structural. An empty segment can name a user variable.
+  return path.replace(/^\//, '').split('/').map(unescapePathSegment);
 }
 
 function canAddress(target: unknown, key: string): target is Record<string, unknown> {

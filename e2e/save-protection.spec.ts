@@ -175,3 +175,55 @@ test("switching tabs while a pan is pending leaves each diagram's nodes in its o
   await page.locator(".rounded-t-md").getByText("Original").click();
   await expect(canvas.locator('[data-node-id="original"]')).toHaveCount(1, {timeout: 2500});
 });
+
+for (const action of ["Duplicate slide", "Add blank slide after current"]) {
+  test(`${action} prompts before closing a previously saved diagram`, async ({page}, info) => {
+    const editor = new EditorPage(page, new PerfLogger(info.outputDir, "slides", {}));
+    await editor.gotoEditor();
+    await editor.createNewTab();
+    await editor.dropViaMobileEvent(PALETTE.roundedRectangle, DROP_POSITIONS.rect1);
+    await page.waitForTimeout(750);
+    await startDelayedSave(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("finishWrite")));
+    await expect(page.getByLabel("Close write")).toBeVisible();
+    await expect(page.locator(".rounded-t-md").filter({hasText: "write"})).not.toContainText("●");
+    await page.getByRole("button", {name: action, exact: true}).click();
+    await expect(page.getByTitle("Slide 2", {exact: true})).toBeVisible();
+    await page.getByLabel("Close write").click();
+    await expect(page.getByRole("alertdialog")).toBeVisible({timeout: 2500});
+  });
+}
+
+test("the untouched initial tab closes without a save prompt", async ({page}, info) => {
+  const editor = new EditorPage(page, new PerfLogger(info.outputDir, "clean", {}));
+  await editor.gotoEditor();
+  await page.waitForTimeout(900);
+  await editor.createNewTab();
+  await page.getByLabel("Close Diagram 1").click();
+  await expect(page.getByLabel("Close Diagram 1")).toHaveCount(0, {timeout: 2500});
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("a slide drag marks a saved deck dirty and undoes as one edit", async ({ page }, info) => {
+  const editor = new EditorPage(page, new PerfLogger(info.outputDir, "reorder", {}));
+  await editor.gotoEditor();
+  await editor.createNewTab();
+  const duplicate = page.getByRole("button", { name: "Duplicate slide", exact: true });
+  const second = page.getByTitle("Slide 2", { exact: true });
+  const third = page.getByTitle("Slide 3", { exact: true });
+  await duplicate.click();
+  await expect(second).toBeVisible();
+  await duplicate.click();
+  await expect(third).toBeVisible();
+  await startDelayedSave(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("finishWrite")));
+  await expect(page.getByLabel("Close write")).toBeVisible();
+  const tab = page.locator(".rounded-t-md").filter({hasText: "write"});
+  await expect(tab).not.toContainText("●");
+  await third.dragTo(second, {sourcePosition: {x: 10, y: 94}, targetPosition: {x: 12, y: 90}});
+  await expect(third).toContainText("#2", {timeout: 3500});
+  await expect(tab).toContainText("●");
+  await page.waitForTimeout(600);
+  await page.keyboard.press(await page.evaluate(() => navigator.userAgent.includes("Mac") ? "Meta+z" : "Control+z"));
+  await expect(third).toContainText("#3", {timeout: 3500});
+});

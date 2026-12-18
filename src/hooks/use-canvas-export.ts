@@ -187,6 +187,8 @@ export function useCanvasExport({
      * (presentation strip thumbnails); multiple = union for deck-consistent scaling (e.g. export).
      */
     unionDiagrams?: DiagramData[];
+    /** Shared deck framing computed once before a multi-slide PNG export. */
+    fitBounds?: ContentBounds | null;
     /**
      * When set with `fitContent`, output width/height wrap the content bounds at the fit scale plus
      * a small margin (see `frameBorderPx`) instead of the full canvas size.
@@ -315,7 +317,9 @@ export function useCanvasExport({
             }
           }
 
-          if (union && union.length > 0) {
+          if (options.fitBounds !== undefined) {
+            if (options.fitBounds) fitTransform = transformToFitBounds(options.fitBounds, vw, vh, fitPadding);
+          } else if (union && union.length > 0) {
             const pruned = union.map((d) => pruneConnectionsToVisibleNodes(d));
             fitTransform = computeUnionFitTransformForDiagrams(pruned, vw, vh, fitPadding);
           } else if (options.itemIds && options.itemIds.size > 0) {
