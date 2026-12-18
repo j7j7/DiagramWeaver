@@ -1,6 +1,6 @@
 {
   "name": "nextn",
-  "version": "0.1.1196",
+  "version": "0.1.1197",
   "private": true,
   "scripts": {
     "predev": "node scripts/bump-build.mjs",

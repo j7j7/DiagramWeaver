@@ -1532,7 +1532,7 @@ export function ContextToolbar({
       // Update nodes
       updatedDiagramData.nodes = updatedDiagramData.nodes.map(node => {
         if (selectedItemIds.has(node.id)) {
-          if (isSquareChartNodeType(node.type)) {
+          if (isSquareChartNodeType(node.type, node.chart)) {
             return { ...node, width: value, height: value };
           }
           return { ...node, width: value };
@@ -1553,7 +1553,7 @@ export function ContextToolbar({
       onDiagramDataUpdate(updatedDiagramData);
     } else {
       // Single item selection - existing logic
-      if (isSquareChartNodeType((selectedItem as any)?.type)) {
+      if (isSquareChartNodeType((selectedItem as any)?.type, (selectedItem as DiagramNodeData)?.chart)) {
         onItemUpdate?.({ ...selectedItem, width: value, height: value } as SelectedItem);
       } else {
         onItemUpdate?.({ ...selectedItem, width: value } as SelectedItem);
@@ -1570,7 +1570,7 @@ export function ContextToolbar({
       // Update nodes
       updatedDiagramData.nodes = updatedDiagramData.nodes.map(node => {
         if (selectedItemIds.has(node.id)) {
-          if (isSquareChartNodeType(node.type)) {
+          if (isSquareChartNodeType(node.type, node.chart)) {
             return { ...node, width: value, height: value };
           }
           return { ...node, height: value };
@@ -1591,7 +1591,7 @@ export function ContextToolbar({
       onDiagramDataUpdate(updatedDiagramData);
     } else {
       // Single item selection - existing logic
-      if (isSquareChartNodeType((selectedItem as any)?.type)) {
+      if (isSquareChartNodeType((selectedItem as any)?.type, (selectedItem as DiagramNodeData)?.chart)) {
         onItemUpdate?.({ ...selectedItem, width: value, height: value } as SelectedItem);
       } else {
         onItemUpdate?.({ ...selectedItem, height: value } as SelectedItem);

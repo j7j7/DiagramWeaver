@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import Image from "next/image";
+import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,7 +46,10 @@ import {
   ARROW_START_ANGLE_DEG_MAX,
   ARROW_START_ANGLE_DEG_MIN,
 } from "@/lib/arrow-chart-layout";
-import { deleteArrowItemAt, insertArrowItemAt } from "@/lib/arrow-chart-ops";
+import { timelineIcons } from "@/components/diagram/shapes/timeline-markers";
+import { ARROW_LINE_VARIANTS } from "@/lib/types";
+import { ARROW_LINES, arrowLinePaint, arrowLineSpec } from "@/lib/arrow-line";
+import { deleteArrowItemAt, insertArrowItemAt, moveArrowItem } from "@/lib/arrow-chart-ops";
 
 interface ArrowChartDataFieldsProps {
   chart: NodeChartSpecArrow;
@@ -64,8 +68,7 @@ function patchItem(
   return { ...chart, kind: "arrow", items };
 }
 
-export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartDataFieldsProps) {
-  const items = normalizeArrowItems(chart.items);
+function RingControls({ chart, isReadOnly, onPatch }: ArrowChartDataFieldsProps) {
   const arrowStyle = resolveArrowStyle(chart);
   const direction = resolveArrowDirection(chart);
   const colorMode = resolveArrowColorMode(chart);
@@ -90,7 +93,7 @@ export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartD
   const borderOn = borderWidth > 0;
 
   return (
-    <div className="space-y-4">
+    <>
       <div className="rounded-md border border-border bg-muted/50 p-3">
         <Label className="mb-2 block text-sm font-semibold">Ring</Label>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -380,7 +383,32 @@ export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartD
           </div>
         ) : null}
       </div>
+    </>
+  );
+}
 
+export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartDataFieldsProps) {
+  const items = normalizeArrowItems(chart.items);
+  return (
+    <div className="space-y-4">
+      {chart.lineVariant ? (
+        <fieldset disabled={isReadOnly} className="rounded-md border bg-muted/50 p-3">
+          <legend className="px-1 text-sm font-semibold">Arrow line style</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {ARROW_LINE_VARIANTS.map((variant) => (
+              <Button key={variant} type="button" className="h-auto flex-col gap-0.5 px-1 py-1 text-xs"
+                variant={variant === chart.lineVariant ? "secondary" : "outline"}
+                aria-pressed={variant === chart.lineVariant}
+                onClick={() => onPatch({ ...chart, lineVariant: variant })}>
+                <Image unoptimized src={`/resources/generic/object/${ARROW_LINES[variant].slug}.png`} alt="" width={44} height={44} />
+                {ARROW_LINES[variant].name}
+              </Button>
+            ))}
+          </div>
+        </fieldset>
+      ) : (
+        <RingControls chart={chart} isReadOnly={isReadOnly} onPatch={onPatch} />
+      )}
       <div className="rounded-md border border-border bg-muted/50 p-3">
         <div className="mb-2 flex items-center justify-between">
           <Label className="text-sm font-semibold">Segments ({items.length})</Label>
@@ -391,7 +419,7 @@ export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartD
               size="sm"
               className="h-7 px-2 text-xs"
               disabled={isReadOnly}
-              onClick={() => onPatch(defaultArrowChartSpec())}
+              onClick={() => onPatch(chart.lineVariant ? arrowLineSpec(chart.lineVariant) : defaultArrowChartSpec())}
             >
               Reset
             </Button>
@@ -411,6 +439,26 @@ export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartD
         <div className="space-y-2">
           {items.map((item, i) => (
             <div key={item.id || i} className="rounded-md border border-border bg-background p-2 space-y-1.5">
+              {chart.lineVariant && (
+                <div className="flex items-center gap-2">
+                  <Input type="color" className="h-7 w-10 cursor-pointer p-0.5" disabled={isReadOnly}
+                    aria-label={`Segment ${i + 1} colour`} value={arrowLinePaint(chart, i).fill.slice(0, 7)}
+                    onChange={(e) => onPatch(patchItem(chart, i, { fill: e.target.value }))} />
+                  {ARROW_LINES[chart.lineVariant].icons && (
+                    <select className="h-7 rounded border bg-background text-xs" disabled={isReadOnly}
+                      aria-label={`Segment ${i + 1} icon`} value={item.icon ?? "Flag"}
+                      onChange={(e) => onPatch(patchItem(chart, i, { icon: e.target.value }))}>
+                      {Object.keys(timelineIcons).map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  )}
+                  <Button size="icon" type="button" variant="ghost" className="ml-auto h-7 w-7"
+                    aria-label="Move segment left" disabled={isReadOnly || i === 0}
+                    onClick={() => onPatch(moveArrowItem(chart, i, i - 1))}><ArrowLeft /></Button>
+                  <Button size="icon" type="button" variant="ghost" className="h-7 w-7"
+                    aria-label="Move segment right" disabled={isReadOnly || i === items.length - 1}
+                    onClick={() => onPatch(moveArrowItem(chart, i, i + 1))}><ArrowRight /></Button>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <span className="w-4 shrink-0 text-[10px] text-muted-foreground">{i + 1}</span>
                 <Input
@@ -418,7 +466,7 @@ export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartD
                   disabled={isReadOnly}
                   placeholder="Title"
                   className="h-7 text-xs"
-                  onChange={(e) => onPatch(patchItem(chart, i, { title: e.target.value }))}
+                  onChange={(e) => onPatch(patchItem(chart, i, { title: e.target.value, richTitle: undefined }))}
                 />
                 <Button
                   type="button"
@@ -437,7 +485,7 @@ export function ArrowChartDataFields({ chart, isReadOnly, onPatch }: ArrowChartD
                 disabled={isReadOnly}
                 placeholder="Subtitle (optional)"
                 className="h-7 text-xs"
-                onChange={(e) => onPatch(patchItem(chart, i, { subtitle: e.target.value }))}
+                onChange={(e) => onPatch(patchItem(chart, i, { subtitle: e.target.value, richSubtitle: undefined }))}
               />
             </div>
           ))}

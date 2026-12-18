@@ -124,6 +124,10 @@ import {
   resolveEntryCardSide,
   type TimelineSlideRemovedCardPayload,
 } from "@/lib/timeline-layout";
+import { timelineHueDelta } from "@/lib/timeline-hues";
+import { applyRoadmapPath } from "@/lib/roadmap-paths";
+import { ArrowLineContent } from "./shapes/arrow-line";
+import { SvgShapeBase } from "./shapes/svg-shape-base";
 import { TimelineCard } from "./shapes/timeline-card";
 import { TimelineMarkerDialog } from "@/components/editor/timeline-marker-dialog";
 import { buildSyntheticTimelineEntryCardNode } from "@/lib/timeline-styling";
@@ -170,6 +174,7 @@ import {
   patchGanttRowLabel,
 } from "@/lib/gantt-chart-ops";
 import { moveLoopItem, patchLoopHub, patchLoopItem } from "@/lib/loop-chart-ops";
+import { isSquareChartNodeType } from "@/lib/chart-node";
 import { moveArrowItem, patchArrowItem } from "@/lib/arrow-chart-ops";
 import { ganttGrowWidthForAddedColumns } from "@/lib/gantt-chart-layout";
 import { gridChartCellRunsCentered } from "@/lib/grid-chart-rich-node";
@@ -1939,6 +1944,28 @@ function DiagramNodeInner({
         if (!onUpdate) return;
         onUpdate({ ...node, chart: next });
       };
+      const changeText = (id: string, field: "title" | "subtitle", text: string, runs: RichTextRun[]) => {
+        const chart = node.chart;
+        if (chart?.kind !== "arrow") return;
+        const rich = normalizeRuns(runs);
+        patchArrow(patchArrowItem(chart, id, field === "title"
+          ? { title: text, richTitle: rich }
+          : { subtitle: text, richSubtitle: rich }));
+      };
+      const onTextChange = onUpdate && !isReadOnly && !node.locked ? changeText : undefined;
+      if (visualNode.chart?.kind === "arrow" && visualNode.chart.lineVariant) {
+        const width = shapeProps.overrideWidth ?? visualNode.width ?? 820;
+        const height = shapeProps.overrideHeight ?? visualNode.height ?? 180;
+        return (
+          <SvgShapeBase {...shapeProps} defaultWidth={width} defaultHeight={height}
+            viewBox={`0 0 ${width} ${height}`} omitShapeText svgOverflowVisible
+            svgContent={
+              <ArrowLineContent node={visualNode} chart={visualNode.chart} width={width} height={height}
+                stagger={animationStyle?.chartSlideStagger} onTextChange={onTextChange} />
+            }
+          />
+        );
+      }
       return (
         <ArrowChartShape
           {...shapeProps}
@@ -1957,20 +1984,7 @@ function DiagramNodeInner({
                 }
               : undefined
           }
-          onArrowItemTextChange={
-            onUpdate && !isReadOnly
-              ? (itemId, field, plainText, runs) => {
-                  const c = node.chart;
-                  if (c?.kind !== "arrow") return;
-                  const norm = normalizeRuns(runs);
-                  if (field === "title") {
-                    patchArrow(patchArrowItem(c, itemId, { title: plainText, richTitle: norm }));
-                  } else {
-                    patchArrow(patchArrowItem(c, itemId, { subtitle: plainText, richSubtitle: norm }));
-                  }
-                }
-              : undefined
-          }
+          onArrowItemTextChange={onTextChange}
         />
       );
     } else if (nodeType === 'generic.chart.line') {
@@ -2667,11 +2681,9 @@ function DiagramNodeInner({
     node.type === "generic.chart.grid" || node.type?.endsWith(".chart.grid");
   const isGanttChartNode =
     node.type === "generic.chart.gantt" || node.type?.endsWith(".chart.gantt");
-  const isLoopChartNode =
-    node.type === "generic.chart.loop" || node.type?.endsWith(".chart.loop");
   const isArrowChartNode =
     node.type === "generic.chart.arrow" || node.type?.endsWith(".chart.arrow");
-  const isSquareChartNode = isLoopChartNode || isArrowChartNode;
+  const isSquareChartNode = isSquareChartNodeType(node.type, node.chart);
   const isCardNode = isCardNodeType(node.type);
    const isTextBoxHeadingNode = node.type === 'generic.object.text-box-heading' || node.type?.endsWith('.text-box-heading');
    const isMindmapCardNode = isMindmapNodeType(node.type);
@@ -4722,9 +4734,11 @@ function DiagramNodeInner({
 
        {marker && node.timelineVariant && editMarker && onUpdate && (
          <TimelineMarkerDialog entry={marker} variant={node.timelineVariant} onClose={() => setMarkerId(null)}
-           onSave={(patch) => {
-             onUpdate({ ...node, timelineEntries: node.timelineEntries?.map((e) =>
-               e.id === marker.id ? { ...e, ...patch } : e) });
+           hueDelta={timelineHueDelta(node, timelineCardsById?.get(marker.id)?.hueRank ?? 0)}
+           onSave={(patch, path) => {
+             const updated = { ...node, timelineEntries: node.timelineEntries?.map((e) =>
+               e.id === marker.id ? { ...e, ...patch } : e) };
+             onUpdate(path ? applyRoadmapPath(updated, path) : updated);
              setMarkerId(null);
            }}
          />

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { flattenDiagramOnImport } from './flatten-on-import';
 import { normalizeHttpImageUrl, sanitizeCustomIconsInDiagram } from './custom-icon-utils';
 import { ensureDiagramLayersPersisted } from './layers-utils';
-import { DIAGRAM_COMPOSITE_BODY_SHAPE_KINDS, type DiagramCompositeBodyShapeKind, type DiagramData } from './types';
+import { ARROW_LINE_VARIANTS, DIAGRAM_COMPOSITE_BODY_SHAPE_KINDS, type DiagramCompositeBodyShapeKind, type DiagramData } from './types';
 import { assertSubDiagramDepthWithinLimit } from './import-json-limits';
 
 // Rich text run schema for textbox nodes
@@ -451,6 +451,7 @@ const NodeChartLoopSchema = z.object({
 });
 
 const ArrowChartItemSchema = z.object({
+  icon: z.string().optional(),
   id: z.string(),
   title: z.string(),
   subtitle: z.string().optional(),
@@ -461,6 +462,7 @@ const ArrowChartItemSchema = z.object({
 });
 
 const NodeChartArrowSchema = z.object({
+  lineVariant: z.enum(ARROW_LINE_VARIANTS).optional(),
   kind: z.literal("arrow"),
   items: z.array(ArrowChartItemSchema).max(16),
   arrowStyle: z.enum(["chevron", "overlap", "triangle"]).optional(),

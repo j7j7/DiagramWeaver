@@ -86,6 +86,7 @@ import {
 } from "@/lib/grid-chart-layout";
 import { GanttChartDataFields } from "@/components/editor/gantt-chart-data-fields";
 import { LoopChartDataFields } from "@/components/editor/loop-chart-data-fields";
+import { ARROW_LINES } from "@/lib/arrow-line";
 import { ArrowChartDataFields } from "@/components/editor/arrow-chart-data-fields";
 import { clampGanttCols, ganttGrowWidthForAddedColumns } from "@/lib/gantt-chart-layout";
 
@@ -441,6 +442,15 @@ export function ChartDataEditorModal({
 }: ChartDataEditorModalProps) {
   const { toast } = useToast();
   const panelRef = useRef<HTMLDivElement>(null);
+  // Line edits preview live, including changes to the chart height.
+  const initialLine = useRef<{ id: string; chart: NodeChartSpecArrow; height?: number } | null>(null);
+  const cancelEdit = React.useCallback(() => {
+    const initial = initialLine.current;
+    if (initial && initial.id === node?.id && !isReadOnly) {
+      onPatchChart?.(initial.id, initial.chart, { height: initial.height });
+    }
+    onClose();
+  }, [node?.id, isReadOnly, onPatchChart, onClose]);
   const previousActiveElementRef = useRef<HTMLElement | null>(null);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [rows, setRows] = useState<EditRow[]>([]);
@@ -1054,11 +1064,11 @@ export function ChartDataEditorModal({
   useEffect(() => {
     if (!visible) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") cancelEdit();
     };
     document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);
-  }, [visible, onClose]);
+  }, [visible, cancelEdit]);
 
   useEffect(() => {
     if (!visible) return;
@@ -1690,7 +1700,7 @@ export function ChartDataEditorModal({
             </div>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-8 w-8 shrink-0 p-0" onClick={onClose}>
+                <Button variant="ghost" size="sm" className="h-8 w-8 shrink-0 p-0" onClick={cancelEdit}>
                   <X className="h-4 w-4" />
                 </Button>
               </TooltipTrigger>
@@ -2919,7 +2929,16 @@ export function ChartDataEditorModal({
                 isReadOnly={isReadOnly}
                 onPatch={(next) => {
                   if (!node?.id || !onPatchChart || isReadOnly) return;
-                  onPatchChart(node.id, next);
+                  let resize;
+                  if (node.chart?.kind === "arrow" && node.chart.lineVariant && next.lineVariant) {
+                    const initial = initialLine.current ??= { id: node.id, chart: node.chart, height: node.height };
+                    const previous = initial.chart.lineVariant;
+                    if (previous && next.lineVariant !== node.chart.lineVariant) {
+                      const scale = (initial.height ?? ARROW_LINES[previous].height) / ARROW_LINES[previous].height;
+                      resize = { height: Math.round(scale * ARROW_LINES[next.lineVariant].height) };
+                    }
+                  }
+                  onPatchChart(node.id, next, resize);
                 }}
               />
             ) : null}
@@ -3763,7 +3782,7 @@ export function ChartDataEditorModal({
           </div>
           {!isReadOnly && (
             <div className="p-3 border-t flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={onClose}>
+              <Button variant="outline" size="sm" onClick={cancelEdit}>
                 Cancel
               </Button>
               <Button variant="default" size="sm" onClick={handleSave}>

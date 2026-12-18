@@ -1,5 +1,5 @@
 import type { DiagramNodeData, TimelineEntryData } from "@/lib/types";
-import { projectDiagramPointToTimelineStrokeRatio } from "@/lib/timeline-layout";
+import { roadmapGeometry } from "@/lib/roadmap-paths";
 
 type Variant = NonNullable<DiagramNodeData["timelineVariant"]>;
 
@@ -75,28 +75,5 @@ export function timelinePresetProps(
     textJustify: milestone ? "left" : "center", textColor: "#475569",
     fontSize: roadmap ? 12 : 13, lineHeight: 1.3,
   };
-  if (!roadmap) return props;
-
-  // Mirror the first bend for the return leg. Keep straight runs either side
-  // of each turn so that the normals at all nine stations stay vertical.
-  const bend = [
-    [540, 0], [630, 0], [690, 0], [745, 15], [785, 55], [800, 110],
-    [785, 165], [745, 205], [690, 220], [630, 220], [540, 220],
-  ];
-  const vertices = [
-    point(60, 0),
-    ...bend.map(([x, y]) => point(x, y)),
-    ...bend.map(([x, y]) => point(width - x, 220 + y)),
-    point(740, 440),
-  ];
-  return {
-    ...props, linePathStyle: "curved", lineControlPoints: vertices.slice(1, -1),
-    startPos: vertices[0], endPos: vertices.at(-1), timelineDistribution: "manual",
-    timelineEntries: entries.map((entry, i) => {
-      const row = Math.floor(i / 3);
-      const column = row === 1 ? 2 - i % 3 : i % 3;
-      const p = point(220 + column * 180, row * 220);
-      return { ...entry, t: projectDiagramPointToTimelineStrokeRatio(p.x, p.y, vertices, "curved") };
-    }),
-  };
+  return roadmap ? { ...props, ...roadmapGeometry("snake", center, entries) } : props;
 }

@@ -11,11 +11,7 @@ export function applyTimelineSequentialHuesToMergedVisual(
   hueRank: number,
   merged: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (timelineNode.timelineCardFillMode !== "theme-hues") return merged;
-  const stepRaw = timelineNode.timelineHueStepDeg;
-  const step =
-    typeof stepRaw === "number" && Number.isFinite(stepRaw) ? stepRaw : DIAGRAM_THEME_HUE_STEP_DEG;
-  const delta = hueRank * step;
+  const delta = timelineHueDelta(timelineNode, hueRank);
   if (!Number.isFinite(delta) || delta === 0) return merged;
 
   const shift = (c: unknown) => (typeof c === "string" ? shiftHueOfColor(c, delta) : c);
@@ -25,4 +21,12 @@ export function applyTimelineSequentialHuesToMergedVisual(
   if (typeof next.borderColor === "string") next.borderColor = shift(next.borderColor);
   if (Array.isArray(next.borderColors)) next.borderColors = next.borderColors.map(shift);
   return next;
+}
+
+export function timelineHueDelta(timelineNode: DiagramNodeData, hueRank: number) {
+  if (timelineNode.timelineCardFillMode !== "theme-hues") return 0;
+  const stepRaw = timelineNode.timelineHueStepDeg;
+  const step =
+    typeof stepRaw === "number" && Number.isFinite(stepRaw) ? stepRaw : DIAGRAM_THEME_HUE_STEP_DEG;
+  return hueRank * step;
 }

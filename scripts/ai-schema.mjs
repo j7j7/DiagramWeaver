@@ -27,6 +27,10 @@ function paletteType(provider, category, name) {
   if (provider === "generic" && category === "object") {
     // Timeline palette presets share one saved type.
     if (["milestone-timeline", "progression-timeline", "roadmap-timeline"].includes(slug)) return "generic.object.timeline";
+    if (["arrow-line-chart", "chevron-arrows", "arrow-milestones", "rising-arrows", "pin-timeline", "history-timeline",
+      "folded-ribbon", "staggered-arrows", "circle-steps"].includes(slug)) {
+      return "generic.chart.arrow";
+    }
     const charts = {
       "pie-chart": "generic.chart.pie",
       "bar-chart": "generic.chart.bar",

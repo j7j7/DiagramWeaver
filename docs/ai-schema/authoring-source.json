@@ -301,6 +301,7 @@
         },
         "arrow": {
           "type": "generic.chart.arrow",
+          "lineVariant": "Omit for a circle. Linear layouts use a wide canvas (820 × 200) and one of ribbon, chevrons, callouts, pins, history, rising, folded, staggered or circles. Each item can set fill, title, subtitle and icon (Lucide name).",
           "role": "Segmented circular process arrows: square node, variable wedges with labels, clockwise or anticlockwise flow. arrowStyle chevron|triangle|overlap. colorMode same|hint|hue-step. segmentFillStyle solid|gradient (gradient follows each arc: segmentFillStart at the tail, segmentFill at the head).",
           "chart": {
             "kind": "arrow",

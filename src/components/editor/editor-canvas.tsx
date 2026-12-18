@@ -149,6 +149,7 @@ import { isCardNodeType, findCardElement, mergeCardIconRefPreservingSlotVisuals,
 import { cardIconRefIdentity, commitIconBorderDroppedIcon, iconBorderShellTintIfMatch, isIconBorderCard, sampleCardIconDominantColor } from "@/lib/card-icon-border";
 import { normalizeDashboardDecorIconRef } from "@/lib/card-dashboard-stat";
 import type { CardIconRef } from "@/lib/card-types";
+import { applyRoadmapPath, type RoadmapPath } from "@/lib/roadmap-paths";
 import {
   applyTimelineEntriesSpacedEndpoints,
   insertTimelineEntryNearArcRatio,
@@ -4845,6 +4846,12 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                 lastTimelineEntryIdOnNodeFromOrderedKeys([...timelineEntrySelection], menuNodeId) ??
                 null;
               return {
+                onRoadmapPath: timelineCtx.timelineVariant === "roadmap" && !timelineCtx.locked && !isReadOnly
+                  ? (path: RoadmapPath) => setDiagramData((prev) => ({
+                      ...prev,
+                      nodes: prev.nodes.map((n) => n.id === menuNodeId ? applyRoadmapPath(n, path) : n),
+                    }))
+                  : undefined,
                 onTimelineAddCard: () => {
                   const spineR = contextMenu.timelineSpineArcRatio;
                   setDiagramData((prev) => ({

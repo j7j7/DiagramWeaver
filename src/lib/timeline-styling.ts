@@ -1,7 +1,9 @@
 import type { DiagramNodeData, TimelineEntryData } from "@/lib/types";
 import { extractVisualStylingFromNode } from "@/lib/visual-styling";
 import { extractTextStylingFromNode } from "@/lib/text-styling";
-import { applyTimelineSequentialHuesToMergedVisual } from "@/lib/timeline-hues";
+import { processLabelColor } from "@/lib/process-chart-colors";
+import { shiftHueOfColor } from "@/lib/color-shift";
+import { applyTimelineSequentialHuesToMergedVisual, timelineHueDelta } from "@/lib/timeline-hues";
 
 const ENTRY_VISUAL_KEYS = [
   "backgroundStyle",
@@ -87,6 +89,11 @@ export function buildSyntheticTimelineEntryCardNode(
     mergedTimelineEntryVisualNode(timelineNode, entry),
   );
   const textMerged = mergedTimelineEntryTextDisplayNode(timelineNode, entry);
+  if (timelineNode.timelineVariant && timelineNode.timelineCardFillMode === "theme-hues" &&
+    !entry.textColor && timelineNode.textColor && typeof mergedVisRecord.borderColor === "string") {
+    const ink = shiftHueOfColor(timelineNode.textColor, timelineHueDelta(timelineNode, hueRank));
+    textMerged.textColor = processLabelColor(mergedVisRecord.borderColor, ink);
+  }
   return {
     ...textMerged,
     ...(mergedVisRecord as unknown as DiagramNodeData),

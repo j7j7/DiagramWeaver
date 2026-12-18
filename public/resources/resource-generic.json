@@ -1,7 +1,7 @@
 {
   "name": "Generic",
   "icon": "generic.png",
-  "totalResources": 91,
+  "totalResources": 100,
   "categories": {
     "text": {
       "name": "Text",
@@ -66,6 +66,51 @@
         {
           "name": "Arrow chart",
           "file": "arrow-chart.svg",
+          "type": "shape"
+        },
+        {
+          "name": "Arrow line chart",
+          "file": "arrow-line-chart.png",
+          "type": "shape"
+        },
+        {
+          "name": "Chevron arrows",
+          "file": "chevron-arrows.png",
+          "type": "shape"
+        },
+        {
+          "name": "Arrow milestones",
+          "file": "arrow-milestones.png",
+          "type": "shape"
+        },
+        {
+          "name": "Rising arrows",
+          "file": "rising-arrows.png",
+          "type": "shape"
+        },
+        {
+          "name": "Pin timeline",
+          "file": "pin-timeline.png",
+          "type": "shape"
+        },
+        {
+          "name": "Folded ribbon",
+          "file": "folded-ribbon.png",
+          "type": "shape"
+        },
+        {
+          "name": "Staggered arrows",
+          "file": "staggered-arrows.png",
+          "type": "shape"
+        },
+        {
+          "name": "Circle steps",
+          "file": "circle-steps.png",
+          "type": "shape"
+        },
+        {
+          "name": "History timeline",
+          "file": "history-timeline.png",
           "type": "shape"
         },
         {

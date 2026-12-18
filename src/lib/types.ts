@@ -418,6 +418,7 @@ export interface NodeChartSpecLoop {
 
 /** One wedge on an arrow chart (`generic.chart.arrow`). */
 export interface ArrowChartItem {
+  icon?: string;
   id: string;
   title: string;
   subtitle?: string;
@@ -432,8 +433,12 @@ export type ArrowChartDirection = "clockwise" | "anticlockwise";
 export type ArrowChartColorMode = "same" | "hint" | "hue-step";
 export type ArrowChartFillStyle = "solid" | "gradient";
 
-/** Segmented circular process arrows (`generic.chart.arrow`). */
+export const ARROW_LINE_VARIANTS = ["ribbon", "chevrons", "callouts", "pins", "history", "rising", "folded", "staggered", "circles"] as const;
+export type ArrowLineVariant = (typeof ARROW_LINE_VARIANTS)[number];
+
+/** Segmented process arrows. Omitting lineVariant keeps the circular layout. */
 export interface NodeChartSpecArrow {
+  lineVariant?: ArrowLineVariant;
   kind: "arrow";
   items: ArrowChartItem[];
   /** Segment end geometry. Omitted = chevron. */

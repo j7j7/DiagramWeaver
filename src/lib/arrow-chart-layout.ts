@@ -9,6 +9,7 @@ import type {
 } from "@/lib/types";
 import { lerpColors, multiplyLightnessOfColor, shiftHueOfColor } from "@/lib/color-shift";
 import { DIAGRAM_THEME_HUE_STEP_DEG } from "@/lib/theme-menu-hue-step";
+import { processInk } from "@/lib/process-chart-colors";
 import { newChartSliceId } from "@/lib/grid-chart-layout";
 import { buildArrowSegmentPath, type ArrowSegmentPaint } from "@/lib/arrow-chart-paths";
 
@@ -215,8 +216,9 @@ function applyColorMode(
   return base;
 }
 
-function segmentColorsFor(
-  item: ArrowChartItem,
+/** Shared by circular arrows, line layouts and the segment colour controls. */
+export function segmentColorsFor(
+  item: ArrowChartItem | undefined,
   index: number,
   count: number,
   baseEnd: string,
@@ -225,7 +227,7 @@ function segmentColorsFor(
   hueStepDeg: number,
   fillStyle: ArrowChartFillStyle
 ): { fill: string; fillStart: string; fillStyle: ArrowChartFillStyle } {
-  const explicit = item.fill?.trim();
+  const explicit = item?.fill?.trim();
   if (explicit) return { fill: explicit, fillStart: explicit, fillStyle: "solid" };
   const fill = applyColorMode(baseEnd, index, count, mode, hueStepDeg);
   const fillStart = applyColorMode(baseStart, index, count, mode, hueStepDeg);
@@ -357,7 +359,10 @@ export function buildArrowChartLayout(
       fill: colors.fill,
       fillStart: colors.fillStart,
       fillStyle: colors.fillStyle,
-      textColor: item.textColor?.trim() || segmentTextColor,
+      textColor: item.textColor?.trim() || (chart.segmentTextColor && colorMode === "hue-step"
+        ? processInk(colors.fill, shiftHueOfColor(segmentTextColor, i * hueStepDeg),
+          colors.fillStyle === "gradient" ? colors.fillStart : colors.fill)
+        : segmentTextColor),
       titleFont,
       subtitleFont,
       path: built.path,

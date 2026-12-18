@@ -10,6 +10,8 @@ import { pieSlicesForSvg, truncatePieSliceLabel, defaultBarChartSpec, defaultGri
 import { buildGridChartLayout } from '@/lib/grid-chart-layout';
 import { buildGanttChartLayout } from '@/lib/gantt-chart-layout';
 import { buildLoopChartLayout, formatLoopRingChevronPoints, loopItemRotateTransform } from '@/lib/loop-chart-layout';
+import { ArrowLineContent } from "@/components/diagram/shapes/arrow-line";
+import { ARROW_LINES } from "@/lib/arrow-line";
 import { buildArrowChartLayout } from '@/lib/arrow-chart-layout';
 import {
   ArrowChartSegmentGradientDefs,
@@ -1284,6 +1286,14 @@ export function ShapePreview({
         height: displayHeight,
         ...defaultPaletteArrowChartNodeProps(),
       } as import("@/lib/types").DiagramNodeData;
+      if (spec.lineVariant) {
+        const h = ARROW_LINES[spec.lineVariant].height;
+        return (
+          <svg {...commonSvgProps} viewBox={`0 0 820 ${h}`}>
+            <ArrowLineContent node={{ ...previewNode, textColor: undefined }} chart={spec} width={820} height={h} />
+          </svg>
+        );
+      }
       const layout = buildArrowChartLayout(previewNode, spec);
       const { body } = layout;
       const sw = borderStyle === 'none' ? 0 : strokeWidth;

@@ -152,8 +152,9 @@ export function isArrowChartNodeType(nodeType: string | undefined): boolean {
 }
 
 /** Loop and arrow charts stay square so the ring stays circular. */
-export function isSquareChartNodeType(nodeType: string | undefined): boolean {
-  return isLoopChartNodeType(nodeType) || isArrowChartNodeType(nodeType);
+export function isSquareChartNodeType(nodeType: string | undefined, chart?: NodeChartSpec): boolean {
+  return isLoopChartNodeType(nodeType) ||
+    (isArrowChartNodeType(nodeType) && !(chart?.kind === "arrow" && chart.lineVariant));
 }
 
 /** Non-negative chart datum rounded to at most 2 decimal places. */

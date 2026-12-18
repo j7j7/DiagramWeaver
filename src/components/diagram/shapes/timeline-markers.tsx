@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import type { DiagramNodeData, TimelineEntryData } from "@/lib/types";
 import type { TimelineEntryLayoutAbs } from "@/lib/timeline-layout";
+import { processInk, processLabelColor } from "@/lib/process-chart-colors";
 import { applyTimelineSequentialHuesToMergedVisual } from "@/lib/timeline-hues";
 
 export const timelineIcons = {
@@ -36,6 +37,8 @@ export function TimelineMarker({ node, layout, entry, color, radius, connectorWi
   const roadmap = node.timelineVariant === "roadmap";
   const Icon = entry.icon && Object.hasOwn(timelineIcons, entry.icon)
     ? timelineIcons[entry.icon as keyof typeof timelineIcons] : Flag;
+  const themed = node.timelineCardFillMode === "theme-hues";
+  const ink = themed ? processInk(color, "#ffffff") : "white";
   const size = radius * (roadmap ? 0.94 : 0.8);
   const yearOffset = radius + 19 + 17 * Math.abs(dx / length);
   return (
@@ -54,16 +57,16 @@ export function TimelineMarker({ node, layout, entry, color, radius, connectorWi
           style={milestone || roadmap ? { filter: "drop-shadow(0 4px 5px #0f172a30)" } : undefined} />
         <circle r={radius * (roadmap ? 0.79 : 0.83)} fill={roadmap ? "white" : color} />
         {milestone ? (
-          <text textAnchor="middle" dominantBaseline="central" fontSize={radius * 0.48} fontWeight={700} fill="white">
+          <text textAnchor="middle" dominantBaseline="central" fontSize={radius * 0.48} fontWeight={700} fill={ink}>
             {Math.round(entry.progress ?? 0)}%
           </text>
         ) : (
           <Icon x={-size / 2} y={-size / 2} size={size} strokeWidth={1.5}
-            color={roadmap ? "#344155" : "white"} />
+            color={roadmap ? (themed ? processLabelColor(color) : "#344155") : ink} />
         )}
         {roadmap && entry.year && (
           <text x={-dx / length * yearOffset} y={-dy / length * yearOffset}
-            fill={color} fontWeight={700} fontSize={22} textAnchor="middle" dominantBaseline="central">
+            fill={themed ? processLabelColor(color) : color} fontWeight={700} fontSize={22} textAnchor="middle" dominantBaseline="central">
             {entry.year}
           </text>
         )}

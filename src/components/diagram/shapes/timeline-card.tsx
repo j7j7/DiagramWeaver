@@ -3,6 +3,7 @@
 import React from "react";
 import type { DiagramNodeData, TimelineEntryData } from "@/lib/types";
 import { resolveGlobalVariablesInRuns } from "@/lib/global-properties";
+import { processLabelColor } from "@/lib/process-chart-colors";
 import { labelToRuns } from "@/lib/rich-text";
 import { useGlobalProperties, useGlobalVariableContext } from "../global-properties-context";
 import { TextboxRichDisplay } from "../textbox-rich-display";
@@ -21,6 +22,7 @@ export function TimelineCard({ node, entry, label, onEditLabel, onEditMarker, ..
   const globals = useGlobalProperties();
   const context = useGlobalVariableContext();
   const milestone = node.timelineVariant === "milestone";
+  const accent = node.borderColor ?? "#397ed7";
   const year = entry.year ?? "";
   const fontSize = node.fontSize ?? 13;
   const editLabel = onEditLabel ?? (() => {});
@@ -39,7 +41,8 @@ export function TimelineCard({ node, entry, label, onEditLabel, onEditMarker, ..
             alignItems: node.textVerticalPosition === "top" ? "flex-start"
               : node.textVerticalPosition === "bottom" ? "flex-end" : "center",
             padding: milestone ? "6px 14px" : "0 3px", gap: 14,
-            color: node.borderColor ?? "#397ed7", fontFamily: node.fontFamily,
+            color: node.timelineCardFillMode === "theme-hues" ? processLabelColor(accent) : accent,
+            fontFamily: node.fontFamily,
             textAlign: node.textJustify === "full" ? "justify" : node.textJustify,
             transition: props.slideColorTransition,
           }}

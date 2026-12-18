@@ -9,6 +9,8 @@ import {
 } from "@/lib/interaction-recording-bridge";
 import { captureOverlayActionFromClick } from "@/lib/interaction-recording-overlay";
 import { RECORDING_SURFACE_CANVAS_CONTEXT_MENU, slugifyRecordingAction } from "@/lib/interaction-recording-surfaces";
+import { RoadmapPathPicker } from "@/components/editor/roadmap-path-picker";
+import type { RoadmapPath } from "@/lib/roadmap-paths";
 import { isChartNodeType } from '@/lib/chart-node';
 import { isTimelineBarNodeType } from '@/lib/timeline-bar';
 import { isSegmentedRectangleNodeType } from '@/lib/segmented-rectangle';
@@ -92,6 +94,7 @@ interface ContextMenuProps {
   onToggleConnectorLineSmoothJoints?: () => void;
   /** Connector line with start ≈ end: allow Visual Styling (fill / gradient). */
   connectorLineClosed?: boolean;
+  onRoadmapPath?: (path: RoadmapPath) => void;
   /** Timeline node: append a card row (preserves even vs manual distribution). */
   onTimelineAddCard?: () => void;
   /** Timeline node: remove the actively selected card if allowed. */
@@ -211,6 +214,7 @@ export function ContextMenu({
   connectorLineSmoothJoints = false,
   onToggleConnectorLineSmoothJoints,
   connectorLineClosed = false,
+  onRoadmapPath,
   onTimelineAddCard,
   onTimelineRemoveCard,
   timelineCanRemoveCard = false,
@@ -730,6 +734,9 @@ export function ContextMenu({
         </label>
       )}
 
+      {onRoadmapPath && (
+        <RoadmapPathPicker compact onChoose={(path) => { onRoadmapPath(path); onClose(); }} />
+      )}
       {isTimelineNodeType(nodeType) && onTimelineAddCard && (
         <button
           type="button"

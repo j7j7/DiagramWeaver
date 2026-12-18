@@ -111,7 +111,7 @@ function toHex8(r: number, g: number, b: number, a: number): string {
   return `#${h(clampByte(r))}${h(clampByte(g))}${h(clampByte(b))}${h(ai)}`;
 }
 
-function parseColorToRgbChannels(trimmed: string): { r: number; g: number; b: number; a?: number } | null {
+export function parseColorToRgbChannels(trimmed: string): { r: number; g: number; b: number; a?: number } | null {
   if (trimmed.startsWith("#")) {
     return hexToRgb(trimmed);
   }

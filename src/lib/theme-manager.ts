@@ -12,7 +12,8 @@ import { getThemeSpectrumSortKey } from './theme-spectrum';
 import { BUILTIN_DARK_THEMES } from './builtin-dark-themes';
 import { BUILTIN_BRIGHT_THEMES } from './builtin-bright-themes';
 import { isChartNodeType } from './chart-node';
-import { shiftHueOfColor } from './color-shift';
+import { processThemePalette, themeArrowChart, processLabelColor } from './process-chart-colors';
+import { lerpColors, shiftHueOfColor } from './color-shift';
 import { isConnectorLineGeometryClosed } from './line-curve-path';
 import { syncClosedConnectorLineBorderWidth } from './line-styling';
 import { isConnectorLineNodeType } from './utils';
@@ -1887,7 +1888,14 @@ class ThemeManager {
     if (isChartNodeType((updated as DiagramNodeData).type)) {
       const node = updated as DiagramNodeData;
       const chart = node.chart;
-      if (
+      if (chart?.kind === "arrow") {
+        node.chart = themeArrowChart(chart, colorProps, chartSeriesHueStepDeg);
+        // A process is drawn by the segments, without a rectangular backdrop.
+        node.backgroundStyle = "none";
+        node.borderStyle = "none";
+        node.textGlowBlur = colorProps.textGlowBlur ?? 0;
+        node.textOutlineWidth = colorProps.textOutlineWidth ?? 0;
+      } else if (
         (chart?.kind === "pie" || chart?.kind === "ring") &&
         Array.isArray(chart.series)
       ) {
@@ -2028,6 +2036,24 @@ class ThemeManager {
         });
         node.chart = { ...chart, cells };
       }
+    }
+
+    const timeline = updated as DiagramNodeData;
+    if (timeline.timelineVariant && timeline.timelineEntries) {
+      const { fill } = processThemePalette(colorProps);
+      const cards = timeline.timelineVariant === "milestone";
+      timeline.timelineCardFillMode = "theme-hues";
+      timeline.timelineHueStepDeg = chartSeriesHueStepDeg;
+      timeline.borderStyle = cards ? "solid" : "none";
+      timeline.borderColor = fill;
+      timeline.backgroundStyle = cards ? "solid" : "none";
+      timeline.backgroundColor = lerpColors(fill, "#ffffff", 0.94);
+      timeline.lineColor = lerpColors(fill, "#ffffff", 0.67);
+      timeline.textColor = processLabelColor(fill, colorProps.textColor);
+      timeline.textGlowBlur = 0;
+      timeline.timelineEntries = timeline.timelineEntries.map((entry) => ({
+        ...entry, borderColor: fill, backgroundColor: undefined, textColor: undefined,
+      }));
     }
 
     if (isProgressBarNodeType((updated as DiagramNodeData).type)) {

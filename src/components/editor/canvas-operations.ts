@@ -28,6 +28,7 @@ import {
 } from "@/lib/utils";
 import { isVectorPathNodeType, scaleVectorPathRings } from "@/lib/vector-path-utils";
 import { TIMELINE_DEFAULT_SPINE_LENGTH_PX, TIMELINE_NODE_TYPE } from "@/lib/timeline-layout";
+import { arrowLinePaletteVariant, arrowLinePaletteProps } from "@/lib/arrow-line";
 import { timelinePaletteVariant, timelinePresetProps } from "@/lib/timeline-presets";
 import { defaultPalettePyramidNodeProps } from "@/lib/pyramid";
 import { defaultPaletteTimelineBarNodeProps } from "@/lib/timeline-bar";
@@ -114,7 +115,8 @@ export function useCanvasOperations({
       // Use originalType if available (for shape preservation), otherwise use type
       const resourceType = item.originalType || item.type || '';
       const timelineVariant = timelinePaletteVariant(resourceType);
-      const itemType = timelineVariant ? TIMELINE_NODE_TYPE : resourceType;
+      const arrowLine = arrowLinePaletteVariant(resourceType);
+      const itemType = timelineVariant ? TIMELINE_NODE_TYPE : arrowLine ? "generic.chart.arrow" : resourceType;
       const itemLabel = item.label || '';
       
       // Check if this is a scratchpad item that already exists on canvas
@@ -425,6 +427,9 @@ export function useCanvasOperations({
           }),
           ...(itemType === "generic.chart.arrow" && !isFromScratchPad && {
             ...defaultPaletteArrowChartNodeProps(),
+            ...(arrowLine && arrowLinePaletteProps(arrowLine, {
+              x: snapToGrid(position.x), y: snapToGrid(position.y),
+            })),
           }),
           ...(borderTemplateId && !isFromScratchPad && {
             ...defaultBorderPaletteNodeProps(borderTemplateId),
@@ -484,7 +489,7 @@ export function useCanvasOperations({
       
       // Flat diagram: all nodes at top level
       const addedItemForPos = newNodes.find(n => n.id === newItemId);
-      if (addedItemForPos && !timelineVariant) {
+      if (addedItemForPos && !timelineVariant && !arrowLine) {
         (addedItemForPos as any).x = snapToGrid(position.x);
         (addedItemForPos as any).y = snapToGrid(position.y);
       }
@@ -528,7 +533,7 @@ export function useCanvasOperations({
           const isKiteNode = node.type === 'generic.object.kite' || node.type?.endsWith?.('.kite');
           let finalWidth = snapDimensionToGrid(Math.max(minWidth, newWidth), minWidth);
           let finalHeight = snapDimensionToGrid(Math.max(minHeight, newHeight), minHeight);
-          if (isKiteNode || isSquareChartNodeType(node.type)) {
+          if (isKiteNode || isSquareChartNodeType(node.type, node.chart)) {
             const size = Math.max(finalWidth, finalHeight);
             finalWidth = size;
             finalHeight = size;
@@ -590,7 +595,7 @@ export function useCanvasOperations({
           let newWidth = snapDimensionToGrid(originalWidth * scaleX, minWidth);
           let newHeight = snapDimensionToGrid(originalHeight * scaleY, minHeight);
           const isKiteNode = node.type === 'generic.object.kite' || node.type?.endsWith?.('.kite');
-          if (isKiteNode || isSquareChartNodeType(node.type)) {
+          if (isKiteNode || isSquareChartNodeType(node.type, node.chart)) {
             const size = Math.max(newWidth, newHeight);
             newWidth = size;
             newHeight = size;
