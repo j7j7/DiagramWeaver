@@ -105,6 +105,17 @@ export function validateLlmDiagram(diagram, options = {}) {
         if (!Array.isArray(node.chart.items)) {
           errors.push(`${prefix} (${node.id}) loop chart needs items[]`);
         }
+      } else if (kind === "arrow") {
+        const { items } = node.chart;
+        if (!Array.isArray(items) || items.length < 2 || items.length > 16) {
+          errors.push(`${prefix} (${node.id}) arrow chart needs 2–16 entries in chart.items`);
+        } else {
+          for (const [index, item] of items.entries()) {
+            if (typeof item?.id !== "string" || typeof item?.title !== "string") {
+              errors.push(`${prefix} (${node.id}) chart.items[${index}] needs string id and title`);
+            }
+          }
+        }
       } else if (!Array.isArray(node.chart.series) || node.chart.series.length === 0) {
         errors.push(`${prefix} (${node.id}) chart.series must be a non-empty array`);
       }
@@ -269,6 +280,17 @@ export function validateAuthoringPack({ pack, typesFile, fixtures, live }) {
   );
   if (negative.ok) fail("negative test should reject missing chart + missing endpoint");
   else pass("negative test rejects incomplete chart/connection");
+
+  const seriesOnlyArrow = validateLlmDiagram(
+    {
+      nodes: [{ id: "cycle", type: "generic.chart.arrow", chart: { kind: "arrow", series: [{ value: 1 }] } }],
+      connections: [],
+    },
+    opts,
+  );
+  if (!seriesOnlyArrow.errors.some((error) => error.includes("chart.items"))) {
+    fail("arrow charts must require chart.items even when chart.series is present");
+  } else pass("arrow charts reject series without items");
 
   for (const fixture of fixtures || []) {
     const result = validateLlmDiagram(fixture.data, opts);
