@@ -2,7 +2,7 @@ import React from "react";
 import { BezierConnectionText } from "../diagram/bezier-connection";
 import { determineConnectionEdges } from "../diagram/bezier-connection";
 import type { DiagramConnectionData, DiagramData } from "@/lib/types";
-import { stableDiagramConnectionId } from "@/lib/connection-order-utils";
+import { connectionEntriesForLayer, stableDiagramConnectionId } from "@/lib/connection-order-utils";
 import { measureNodeDims, type PositionedNode, type PositionedGroup } from "./canvas-constants";
 
 export interface CanvasConnectionTextProps {
@@ -73,10 +73,7 @@ function CanvasConnectionTextInner(props: CanvasConnectionTextProps) {
     connectionTextEditDisabled = false,
   } = props;
 
-  const connections = diagramData.connections || [];
-  const entries = connections
-    .map((edge, index) => ({ edge, index }))
-    .filter(({ index }) => !connectionIndices || connectionIndices.has(index));
+  const entries = connectionEntriesForLayer(diagramData.connections, connectionIndices);
 
   if (entries.length === 0) return null;
 

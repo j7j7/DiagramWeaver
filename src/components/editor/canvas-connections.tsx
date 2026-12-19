@@ -15,6 +15,7 @@ import {
 } from "@/lib/orthogonal-routing";
 import type { DiagramData, DiagramConnectionData } from "@/lib/types";
 import {
+  connectionEntriesForLayer,
   stableDiagramConnectionId,
   connectionSelectionIdMatches,
   isDiagramConnectionInCanvasSelection,
@@ -32,12 +33,14 @@ import {
   hostRectToDiagramViewRect,
   mergeObstaclesByViewport,
 } from "@/lib/connector-obstacle-viewport-freeze";
-import { getConnectionEndpointIdSet } from "@/lib/connection-endpoint-ids";
+import type { EdgeGroupEntry, useConnectionEdgeGroups } from "@/hooks/use-connection-edge-groups";
 
 interface CanvasConnectionsProps {
   width: number;
   height: number;
   diagramData: DiagramData;
+  getConnectionEdgeGroups: ReturnType<typeof useConnectionEdgeGroups>;
+  connectionEndpointIds?: ReadonlySet<string>;
   nodesById: Record<string, PositionedNode>;
   zonesById: Record<string, PositionedGroup>;
   selectedItemId?: string;
@@ -133,8 +136,6 @@ interface CanvasConnectionsProps {
   connectionTextEditDisabled?: boolean;
 }
 
-type EdgeGroupEntry = { conn: DiagramConnectionData; connIndex: number; isFrom: boolean; sortCoord: number };
-
 /** Drop slide fade-out lines from anchor spread — target slide connection set defines slot count. */
 function effectiveEdgeGroupForAnchor(
   items: EdgeGroupEntry[],
@@ -222,6 +223,8 @@ function areCanvasConnectionsPropsEqual(prev: CanvasConnectionsProps, next: Canv
     prev.viewportWidthPx === next.viewportWidthPx &&
     prev.viewportHeightPx === next.viewportHeightPx &&
     prev.viewportObstaclePadDiagramPx === next.viewportObstaclePadDiagramPx &&
+    prev.getConnectionEdgeGroups === next.getConnectionEdgeGroups &&
+    prev.connectionEndpointIds === next.connectionEndpointIds &&
     prev.diagramData === next.diagramData &&
     prev.nodesById === next.nodesById &&
     prev.zonesById === next.zonesById &&
@@ -253,6 +256,8 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
     width,
     height,
     diagramData,
+    getConnectionEdgeGroups,
+    connectionEndpointIds,
     nodesById,
     zonesById,
     selectedItemId,
@@ -306,18 +311,18 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
     );
   }, [freezeConnectionRoutingWhileDrag, unrelatedConnectionRoutingDragIdsKey]);
 
-  const connectionEndpointIdSet = useMemo(
-    () => getConnectionEndpointIdSet(diagramData.connections),
-    [diagramData.connections]
+  const visibleConnections = useMemo(
+    () => connectionEntriesForLayer(diagramData.connections, connectionIndices),
+    [diagramData.connections, connectionIndices],
   );
   /** True if any dragged canvas id is an endpoint of at least one connection (partial recompute). */
   const isPartialConnectionDragFreeze = useMemo(() => {
     if (!freezeConnectionRoutingWhileDrag || !unrelatedConnectionRoutingDragIdsKey) return false;
     for (const id of unrelatedConnectionRoutingDragIdsKey.split("\t").filter(Boolean)) {
-      if (connectionEndpointIdSet.has(id)) return true;
+      if (connectionEndpointIds?.has(id)) return true;
     }
     return false;
-  }, [freezeConnectionRoutingWhileDrag, unrelatedConnectionRoutingDragIdsKey, connectionEndpointIdSet]);
+  }, [freezeConnectionRoutingWhileDrag, unrelatedConnectionRoutingDragIdsKey, connectionEndpointIds]);
 
   /**
    * Per-connection orthogonal route cache (ref survives parent re-renders when React.memo
@@ -332,7 +337,7 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
     bundle: {
       obstacleCatalog: ReturnType<typeof buildObstacleCatalog>;
       connectionEdgeInfo: Map<string, { fromEdge: string; toEdge: string }>;
-      edgeGroups: Map<string, any[]>;
+      edgeGroups: Map<string, EdgeGroupEntry[]>;
       buildConnectionLayout: (edge: any, index: number) => any;
       orthogonalRouteMap: Map<number, OrthogonalRoute>;
     };
@@ -409,77 +414,7 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
         : null;
 
     const obstacleCatalogInner = buildObstacleCatalog(nodesByIdForObstacles, zonesByIdForObstacles);
-    const connectionEdgeInfoInner = new Map<string, { fromEdge: string; toEdge: string }>();
-    const edgeGroupsInner = new Map<string, any[]>();
-
-    (diagramData.connections || []).forEach((conn: any, connIndex: number) => {
-      if (connectionKey) {
-        const stableKey = connectionKey(conn);
-        if (connectionAnimationStyles?.get(stableKey)?.slideFadeOut) return;
-      }
-
-      const fromItem = nodesById[conn.from] || zonesById[conn.from];
-      const toItem = nodesById[conn.to] || zonesById[conn.to];
-      if (!fromItem || !toItem) return;
-
-      const fromItemDims = "type" in fromItem
-        ? measureNodeDims(fromItem as PositionedNode)
-        : { width: (fromItem as any).width, height: (fromItem as any).height };
-      const toItemDims = "type" in toItem
-        ? measureNodeDims(toItem as PositionedNode)
-        : { width: (toItem as any).width, height: (toItem as any).height };
-
-      const fromPos: any = {
-        ...fromItem,
-        width: "width" in fromItem ? (fromItem as any).width : fromItemDims.width,
-        height: "height" in fromItem ? (fromItem as any).height : fromItemDims.height,
-      };
-      const toPos: any = {
-        ...toItem,
-        width: "width" in toItem ? (toItem as any).width : toItemDims.width,
-        height: "height" in toItem ? (toItem as any).height : toItemDims.height,
-      };
-
-      const edges = determineConnectionEdges(
-        fromPos,
-        toPos,
-        conn,
-        fromItemDims.width,
-        fromItemDims.height,
-        toItemDims.width,
-        toItemDims.height,
-      );
-      const edgeKey = `${conn.from}-${edges.fromEdge}`;
-      const toEdgeKey = `${conn.to}-${edges.toEdge}`;
-
-      const connKey = `${conn.from}-${conn.to}-${connIndex}`;
-      connectionEdgeInfoInner.set(connKey, edges);
-
-      const toCenterY = (toPos as any).y + ((toPos as any).height ?? toItemDims.height) / 2;
-      const toCenterX = (toPos as any).x + ((toPos as any).width ?? toItemDims.width) / 2;
-      const fromCenterY = (fromPos as any).y + ((fromPos as any).height ?? fromItemDims.height) / 2;
-      const fromCenterX = (fromPos as any).x + ((fromPos as any).width ?? fromItemDims.width) / 2;
-
-      if (!edgeGroupsInner.has(edgeKey)) {
-        edgeGroupsInner.set(edgeKey, []);
-      }
-      const fromSortCoord = edges.fromEdge === "left" || edges.fromEdge === "right" ? toCenterY : toCenterX;
-      edgeGroupsInner.get(edgeKey)!.push({ conn, connIndex, isFrom: true, sortCoord: fromSortCoord });
-
-      if (!edgeGroupsInner.has(toEdgeKey)) {
-        edgeGroupsInner.set(toEdgeKey, []);
-      }
-      const toSortCoord = edges.toEdge === "left" || edges.toEdge === "right" ? fromCenterY : fromCenterX;
-      edgeGroupsInner.get(toEdgeKey)!.push({ conn, connIndex, isFrom: false, sortCoord: toSortCoord });
-    });
-
-    edgeGroupsInner.forEach((arr) => {
-      arr.sort((a: { sortCoord: number }, b: { sortCoord: number }) => a.sortCoord - b.sortCoord);
-    });
-
-    const visibleConnections = (diagramData.connections || [])
-      .map((edge: any, index: number) => ({ edge, index }))
-      .filter(({ index }: { index: number }) => !connectionIndices || connectionIndices.has(index));
+    const { connectionEdgeInfo: connectionEdgeInfoInner, edgeGroups: edgeGroupsInner } = getConnectionEdgeGroups();
 
     const buildConnectionLayout = (edge: any, index: number) => {
     const fromItem = nodesById[edge.from] || zonesById[edge.from];
@@ -835,7 +770,8 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
     nodesByIdForObstacles,
     zonesByIdForObstacles,
     obstacleViewEpoch,
-    connectionIndices,
+    getConnectionEdgeGroups,
+    visibleConnections,
     connectionKey,
     connectionAnimationStyles,
     orthogonalFastRouting,
@@ -870,10 +806,7 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
         </marker>
       </defs>
       {/* Count connections per edge for distribution */}
-      {(diagramData.connections || [])
-        .map((edge: any, index: number) => (connectionIndices ? { edge, index } : { edge, index }))
-        .filter(({ index }: { index: number }) => !connectionIndices || connectionIndices.has(index))
-        .map(({ edge, index }: { edge: any; index: number }) => {
+      {visibleConnections.map(({ edge, index }) => {
         const fromItem = nodesById[edge.from] || zonesById[edge.from];
         const toItem = nodesById[edge.to] || zonesById[edge.to];
         if (!fromItem || !toItem) return null;
@@ -1255,7 +1188,7 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
 
         return (
           <g
-            key={`${edge.from}-${edge.to}-${index}-${edge.toArrow ? 'arrow' : 'noarrow'}-${edge._updated || ''}-r${connectionRenderRevision ?? ''}`}
+            key={`${edge.from}-${edge.to}-${index}-${edge.toArrow ? 'arrow' : 'noarrow'}-${('_updated' in edge && edge._updated) || ''}-r${connectionRenderRevision ?? ''}`}
             className={cn(isConnectionHighlighted && 'connection-highlight-selected')}
             style={{
               opacity: statusStyle?.opacity ?? stateStyle?.opacity ?? 1,
@@ -1368,10 +1301,7 @@ function CanvasConnectionsInner(props: CanvasConnectionsProps) {
     </svg>
     {/* Render action buttons for selected connections */}
     <TooltipProvider>
-    {(diagramData.connections || [])
-      .map((edge: any, index: number) => ({ edge, index }))
-      .filter(({ index }: { index: number }) => !connectionIndices || connectionIndices.has(index))
-      .map(({ edge, index }: { edge: any; index: number }) => {
+    {visibleConnections.map(({ edge, index }) => {
       const fromItem = nodesById[edge.from] || zonesById[edge.from];
       const toItem = nodesById[edge.to] || zonesById[edge.to];
       if (!fromItem || !toItem) return null;

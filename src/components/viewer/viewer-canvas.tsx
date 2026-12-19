@@ -6,6 +6,7 @@ import { DiagramNode } from "../diagram/diagram-node";
 import type { DiagramData } from "@/lib/types";
 import { calculateLayout } from "../editor/canvas-layout-utils";
 import { useCanvasTransform, type Transform } from "@/hooks/use-canvas-transform";
+import { useConnectionEdgeGroups } from "@/hooks/use-connection-edge-groups";
 import { CanvasConnections } from "../editor/canvas-connections";
 import { CanvasConnectionText } from "../editor/canvas-connection-text";
 import { GlobalPropertiesProvider } from "../diagram/global-properties-context";
@@ -118,7 +119,7 @@ interface ViewerCanvasProps {
   globalVariableContext?: GlobalVariableContext;
 }
 
-export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, transform: externalTransform, onTransformChange, selectedItemId, selectedItem, onItemSelect, metadataPopupsEnabled = true, animationConnectionsEnabled = true, connectionsBehindNodesEnabled: connectionsBehindNodesProp, showAnimationsForSelectedOnly = false, animationFilterSourceIds, animationToggleOnClickEnabled = false, animationDisabledSources = new Set(), onAnimationDisabledSourcesChange, openNodeLinksOnClick = false, nodeTransitionStyles = new Map(), connectionTransitionStyles = new Map(), onSubDiagramDoubleClick, getHasLinkedSubDiagram, skipInitialFitToView = false, connectionRenderRevision, showDotGrid = true, viewportCullingEnabled = true, exportAnimationTimeSeconds = null, globalVariableContext }: ViewerCanvasProps) {
+export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, transform: externalTransform, onTransformChange, selectedItemId, selectedItem, onItemSelect, metadataPopupsEnabled = true, animationConnectionsEnabled = true, connectionsBehindNodesEnabled: connectionsBehindNodesProp, showAnimationsForSelectedOnly = false, animationFilterSourceIds, animationToggleOnClickEnabled = false, animationDisabledSources = new Set(), onAnimationDisabledSourcesChange, openNodeLinksOnClick = false, nodeTransitionStyles = new Map(), connectionTransitionStyles, onSubDiagramDoubleClick, getHasLinkedSubDiagram, skipInitialFitToView = false, connectionRenderRevision, showDotGrid = true, viewportCullingEnabled = true, exportAnimationTimeSeconds = null, globalVariableContext }: ViewerCanvasProps) {
   const [connectionsBehindNodesEnabled, setConnectionsBehindNodesEnabled] = useState(false);
   useEffect(() => {
     if (connectionsBehindNodesProp !== undefined) {
@@ -147,6 +148,14 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
       return acc;
     }, {} as Record<string, PositionedGroup>);
   }, [processedZones]);
+
+  const getConnectionEdgeGroups = useConnectionEdgeGroups({
+    connections: diagramData.connections,
+    nodesById,
+    zonesById,
+    connectionKey: connKey,
+    connectionAnimationStyles: connectionTransitionStyles,
+  });
 
   const highlightAnimStagger = useMemo(
     () => buildHighlightAnimStaggerOrder(nodesById),
@@ -535,6 +544,7 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
           <>
             <CanvasConnections
               key="conn-all"
+              getConnectionEdgeGroups={getConnectionEdgeGroups}
               width={width}
               height={height}
               diagramData={diagramData}
@@ -654,6 +664,7 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
                   connIndices ? (
                   <CanvasConnections
                     key={`conn-slot-${i}`}
+                    getConnectionEdgeGroups={getConnectionEdgeGroups}
                     width={width}
                     height={height}
                     diagramData={diagramData}
@@ -709,6 +720,7 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
                 <>
                   <CanvasConnections
                     key="conn-slot-last"
+                    getConnectionEdgeGroups={getConnectionEdgeGroups}
                     width={width}
                     height={height}
                     diagramData={diagramData}

@@ -272,3 +272,18 @@ export function computeConnectionSlots(
     connectionsBySlot,
   };
 }
+
+/** Preserve diagram order and original indices even when the viewport set is out of order. */
+export function connectionEntriesForLayer(
+  connections: readonly DiagramConnectionData[] | null | undefined,
+  indices?: ReadonlySet<number>,
+) {
+  if (!connections?.length) return [];
+  if (!indices) return connections.map((edge, index) => ({ edge, index }));
+  const entries: { edge: DiagramConnectionData; index: number }[] = [];
+  for (const index of indices) {
+    const edge = connections[index];
+    if (edge) entries.push({ edge, index });
+  }
+  return entries.sort((a, b) => a.index - b.index);
+}

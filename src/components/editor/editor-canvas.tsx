@@ -79,6 +79,7 @@ import {
   recordGeometryZoneChange,
 } from "@/lib/interaction-recording-diagram";
 import { useCanvasOperations } from "./canvas-operations";
+import { useConnectionEdgeGroups } from "@/hooks/use-connection-edge-groups";
 import { CanvasConnections } from "./canvas-connections";
 import { getConnectionEndpointIdSet } from "@/lib/connection-endpoint-ids";
 import { CanvasArrowToggles } from "./canvas-arrow-toggles";
@@ -1780,6 +1781,14 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
     }
     return r;
   }, [zonesWithDragPositions, zonesById, altKeyHeld, dragPosition, multiDragPositions]);
+
+  const getConnectionEdgeGroups = useConnectionEdgeGroups({
+    connections: diagramData.connections,
+    nodesById: displayNodesById,
+    zonesById: displayZonesById,
+    connectionKey,
+    connectionAnimationStyles,
+  });
 
   const activeGroupSelectionOutline = useMemo(() => {
     if (isReadOnly || snapshotCaptureActive) return null;
@@ -3958,6 +3967,8 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
               <>
                 <CanvasConnections
                   key="conn-all"
+                  getConnectionEdgeGroups={getConnectionEdgeGroups}
+                  connectionEndpointIds={connectionEndpointIdSet}
                   width={width}
                   height={height}
                   diagramData={diagramData}
@@ -4262,6 +4273,8 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                   connIndices ? (
                     <CanvasConnections
                       key={`conn-slot-${i}`}
+                      getConnectionEdgeGroups={getConnectionEdgeGroups}
+                      connectionEndpointIds={connectionEndpointIdSet}
                       width={width}
                       height={height}
                       diagramData={diagramData}
@@ -4361,6 +4374,8 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                 <>
                   <CanvasConnections
                     key="conn-slot-last"
+                    getConnectionEdgeGroups={getConnectionEdgeGroups}
+                    connectionEndpointIds={connectionEndpointIdSet}
                     width={width}
                     height={height}
                     diagramData={diagramData}
