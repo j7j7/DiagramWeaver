@@ -18,7 +18,8 @@ import {
 import { collectOccupiedDiagramIds, generateGroupId, generateSequentialId } from '@/lib/id-generator';
 import { generateConnectionId } from '@/lib/connection-order-utils';
 import { isConnectorLineNodeType } from '@/lib/utils';
-import { getJSONSafe, setItemImmediate, setJSONDebounced } from '@/lib/local-storage-debounce';
+import { getJSONSafe, setItemImmediate } from '@/lib/local-storage-debounce';
+import { deepEqual } from '@/lib/json-diff';
 
 export const USER_DEFINED_OBJECTS_STORAGE_KEY = 'dw:userDefinedObjects';
 export const USER_DEFINED_PALETTE_ITEM_TYPE = 'user-defined-object';
@@ -40,12 +41,8 @@ export function loadUserDefinedObjectsLibrary(): Record<string, UserDefinedObjec
   return getJSONSafe<Record<string, UserDefinedObject>>(USER_DEFINED_OBJECTS_STORAGE_KEY, {});
 }
 
-export function saveUserDefinedObjectsLibrary(objects: Record<string, UserDefinedObject>): void {
-  setJSONDebounced(USER_DEFINED_OBJECTS_STORAGE_KEY, objects);
-}
-
-export function saveUserDefinedObjectsLibraryImmediate(objects: Record<string, UserDefinedObject>): void {
-  setItemImmediate(USER_DEFINED_OBJECTS_STORAGE_KEY, JSON.stringify(objects));
+export function saveUserDefinedObjectsLibrary(objects: Record<string, UserDefinedObject>): boolean {
+  return setItemImmediate(USER_DEFINED_OBJECTS_STORAGE_KEY, JSON.stringify(objects));
 }
 
 export function listUserDefinedObjects(
@@ -117,8 +114,12 @@ export function embedUsedUserDefinedObjects(
 
   const embedded: Record<string, UserDefinedObject> = { ...(diagram.userDefinedObjects ?? {}) };
   for (const id of referenced) {
-    const fromLib = library[id] ?? embedded[id];
-    if (fromLib) embedded[id] = fromLib;
+    // Older diagrams used sequential IDs that can also belong to an unrelated library entry.
+    const fromLib = library[id];
+    const original = embedded[id];
+    if (fromLib && (!original || (original.createdAt === fromLib.createdAt && fromLib.updatedAt >= original.updatedAt))) {
+      embedded[id] = fromLib;
+    }
   }
 
   const pruned: Record<string, UserDefinedObject> = {};
@@ -195,26 +196,14 @@ export function mergeDiagramObjectsIntoLibrary(
 ): Record<string, UserDefinedObject> {
   if (!diagram) return library;
   const fromDiagram = collectUserDefinedObjectsFromDiagramTree(diagram);
-  if (Object.keys(fromDiagram).length === 0) return library;
-  const next = { ...library };
+  let next = library;
   for (const [id, obj] of Object.entries(fromDiagram)) {
     const existing = next[id];
-    if (!existing || obj.updatedAt >= existing.updatedAt) {
-      next[id] = obj;
-    }
+    if (existing && (obj.createdAt !== existing.createdAt || obj.updatedAt < existing.updatedAt || deepEqual(obj, existing))) continue;
+    if (next === library) next = { ...library };
+    next[id] = obj;
   }
   return next;
-}
-
-/** Objects present in diagram JSON but not yet in the user's library. */
-export function findNewUserDefinedObjectsForLibrary(
-  library: Record<string, UserDefinedObject>,
-  diagram: DiagramData,
-): UserDefinedObject[] {
-  const fromDiagram = collectUserDefinedObjectsFromDiagramTree(diagram);
-  return Object.entries(fromDiagram)
-    .filter(([id]) => !library[id])
-    .map(([, obj]) => obj);
 }
 
 /** Refresh embedded definition on a diagram when the library object was edited. */
@@ -222,9 +211,10 @@ export function propagateUserDefinedObjectToDiagram(
   diagram: DiagramData,
   updated: UserDefinedObject,
 ): DiagramData {
-  const hasEmbedded = Boolean(diagram.userDefinedObjects?.[updated.id]);
+  const embedded = diagram.userDefinedObjects?.[updated.id];
+  if (embedded && embedded.createdAt !== updated.createdAt) return diagram;
   const hasReferencedNodes = diagram.nodes.some((n) => n.userDefinedObjectId === updated.id);
-  if (!hasEmbedded && !hasReferencedNodes) return diagram;
+  if (!embedded && !hasReferencedNodes) return diagram;
   return {
     ...diagram,
     userDefinedObjects: {
@@ -274,6 +264,14 @@ function stripNodeForTemplate(node: DiagramNodeData): DiagramNodeData {
   return rest;
 }
 
+function translateConnection(conn: DiagramConnectionData, dx: number, dy: number): DiagramConnectionData {
+  if (!conn.waypoints?.length) return conn;
+  return {
+    ...conn,
+    waypoints: conn.waypoints.map((point) => ({ ...point, x: point.x + dx, y: point.y + dy })),
+  };
+}
+
 function normalizeTemplateToOrigin(template: UserDefinedObjectTemplate): UserDefinedObjectTemplate {
   const minX = Math.min(...template.nodes.map((n) => n.x ?? 0));
   const minY = Math.min(...template.nodes.map((n) => n.y ?? 0));
@@ -313,7 +311,8 @@ function normalizeTemplateToOrigin(template: UserDefinedObjectTemplate): UserDef
   const width = Math.max(20, snapToGrid(bounds?.width ?? 80));
   const height = Math.max(20, snapToGrid(bounds?.height ?? 80));
 
-  return { ...template, nodes, width, height };
+  const connections = (template.connections ?? []).map((conn) => translateConnection(conn, -minX, -minY));
+  return { ...template, nodes, connections, width, height };
 }
 
 export function extractTemplateFromGroup(
@@ -411,7 +410,8 @@ export function createUserDefinedObjectFromGroup(
 ): UserDefinedObject {
   const template = extractTemplateFromGroup(group, diagram);
   const now = Date.now();
-  const id = generateSequentialId('user-defined-object', diagram);
+  // Objects travel between diagrams and libraries, so a per-diagram counter cannot identify them.
+  const id = `user-defined-object-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
   return {
     id,
     name: name.trim(),
@@ -475,7 +475,7 @@ export function instantiateUserDefinedObjectAt(
   });
 
   const newConnections: DiagramConnectionData[] = (template.connections || []).map((conn) => ({
-    ...deepCloneConnection(conn),
+    ...translateConnection(deepCloneConnection(conn), dropX, dropY),
     id: generateConnectionId(),
     from: idMap.get(conn.from) ?? conn.from,
     to: idMap.get(conn.to) ?? conn.to,

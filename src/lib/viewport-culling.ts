@@ -1,5 +1,5 @@
 import type { DiagramData, DiagramNodeData, DiagramConnectionData } from "@/lib/types";
-import { measureNodeDims, type PositionedGroup, type PositionedNode } from "@/components/editor/canvas-constants";
+import { nodeContainerBounds, type PositionedGroup, type PositionedNode } from "@/components/editor/canvas-constants";
 import { hostRectToDiagramViewRect } from "@/lib/connector-obstacle-viewport-freeze";
 
 export type ViewportBounds = { minX: number; minY: number; maxX: number; maxY: number };
@@ -106,18 +106,8 @@ export function isNodeInViewport(
   viewportBounds: ViewportBounds,
   margin: number = 100
 ): boolean {
-  const dims = measureNodeDims(node);
-  const nodeX = node.x;
-  const nodeY = node.y;
-  const nodeWidth = node.sizeMode === 'custom' && node.width ? node.width : dims.width;
-  const nodeHeight = node.sizeMode === 'custom' && node.height ? node.height : dims.height;
-
-  const nodeMinX = nodeX;
-  const nodeMinY = nodeY;
-  const nodeMaxX = nodeX + nodeWidth;
-  const nodeMaxY = nodeY + nodeHeight;
-
-  return rectIntersectsExpandedView(nodeMinX, nodeMinY, nodeMaxX, nodeMaxY, viewportBounds, margin);
+  const { minX, minY, maxX, maxY } = nodeContainerBounds(node);
+  return rectIntersectsExpandedView(minX, minY, maxX, maxY, viewportBounds, margin);
 }
 
 export function isZoneInViewport(
@@ -181,23 +171,13 @@ function itemBounds(
   const x = item.x;
   const y = item.y;
   if (x === undefined || y === undefined) return null;
-  if (asNode) {
-    const dims = measureNodeDims(item as PositionedNode);
-    const w = item.sizeMode === "custom" && item.width ? item.width : dims.width;
-    const h = item.sizeMode === "custom" && item.height ? item.height : dims.height;
-    return { minX: x, minY: y, maxX: x + w, maxY: y + h };
-  }
+  if (asNode) return nodeContainerBounds(item as PositionedNode);
   const w = item.width ?? 300;
   const h = item.height ?? 200;
   return { minX: x, minY: y, maxX: x + w, maxY: y + h };
 }
 
-function itemCenter(
-  item: PositionedItemRef,
-  asNode: boolean,
-): { x: number; y: number } | null {
-  const bounds = itemBounds(item, asNode);
-  if (!bounds) return null;
+function itemCenter(bounds: ViewportBounds): { x: number; y: number } {
   return {
     x: (bounds.minX + bounds.maxX) / 2,
     y: (bounds.minY + bounds.maxY) / 2,
@@ -396,9 +376,8 @@ export function isConnectionInViewport(
     return true;
   }
 
-  const fromCenter = itemCenter(fromItem, fromIsNode);
-  const toCenter = itemCenter(toItem, toIsNode);
-  if (!fromCenter || !toCenter) return false;
+  const fromCenter = itemCenter(fromBounds);
+  const toCenter = itemCenter(toBounds);
 
   for (const poly of connectionCullPolylines(connection, fromCenter, toCenter)) {
     if (polylineIntersectsExpandedView(poly, viewportBounds, margin)) {

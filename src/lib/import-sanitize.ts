@@ -110,6 +110,9 @@ export function sanitizeImportedDiagram(
         groupId: n.groupId ? mapGroupingId(n.groupId) : undefined,
         layer: n.layer ? mapLayerId(n.layer) : undefined,
         subDiagramId: n.subDiagramId ? mapSubDiagramKey(n.subDiagramId) : undefined,
+        mindmapRootId: n.mindmapRootId ? mapNodeId(n.mindmapRootId) : undefined,
+        mindmapParentId: n.mindmapParentId ? mapNodeId(n.mindmapParentId) : undefined,
+        mindmapChildIds: n.mindmapChildIds?.map(mapNodeId),
       };
       return mapped;
     });
@@ -155,13 +158,12 @@ export function sanitizeImportedDiagram(
     }
 
     return ensureDiagramLayersPersisted({
+      ...data,
       nodes,
       connections,
       groupings,
       layers,
-      recentColors: data.recentColors,
       subDiagrams,
-      viewState: data.viewState,
     });
   }
 

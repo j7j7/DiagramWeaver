@@ -72,6 +72,8 @@ test("switching tabs while legacy slides load restores the active tab and keeps 
   expect(file.suggestedFilename()).toBe("beta.json");
   const saved = JSON.parse(await readFile(await file.path(), "utf8"));
   expect(saved.presentations.d[0].s[0].t).toBe("Beta slides");
+  await expect(tab("Beta")).toContainText("●");
+  await page.getByRole("button", { name: "File saved", exact: true }).click();
   await expect(tab("Beta")).toHaveCount(0);
   await expect(page.getByTitle("Alpha slides", { exact: true })).toBeVisible();
 });

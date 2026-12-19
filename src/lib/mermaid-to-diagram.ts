@@ -8,8 +8,38 @@
  */
 
 import type { DiagramData, DiagramNodeData, DiagramConnectionData } from '@/lib/types';
+import { type detectMermaidDiagramType, parseMermaidClassDiagram, parseMermaidFlowchart, parseMermaidSequenceDiagram } from './mermaid-parser';
 import type { ParsedMermaid, MermaidNode, MermaidEdge, ParsedMermaidClassDiagram, MermaidClassNode, ParsedMermaidSequenceDiagram, MermaidSequenceParticipant, MermaidSequenceMessage } from './mermaid-parser';
 import { computeMermaidLayout } from './mermaid-layout';
+
+/** Reject partial parses before any file import can replace the current diagram. */
+export async function importMermaidDiagram(
+  text: string,
+  diagramType: ReturnType<typeof detectMermaidDiagramType>,
+): Promise<DiagramData> {
+  if (diagramType === 'sequenceDiagram') {
+    const parsed = parseMermaidSequenceDiagram(text);
+    if (!parsed.participants.length && !parsed.messages.length) {
+      throw new Error('No valid sequence diagram content found. Expected: sequenceDiagram followed by participant and message definitions.');
+    }
+    if (parsed.errors.length) throw new Error(`Sequence diagram parse issues: ${parsed.errors.join('; ')}`);
+    return sequenceDiagramToDiagramData(parsed);
+  }
+  if (diagramType === 'classDiagram') {
+    const parsed = parseMermaidClassDiagram(text);
+    if (!parsed.classes.length && !parsed.edges.length) {
+      throw new Error('No valid class diagram content found. Expected: classDiagram followed by class and inheritance definitions.');
+    }
+    if (parsed.errors.length) throw new Error(`Class diagram parse issues: ${parsed.errors.join('; ')}`);
+    return classDiagramToDiagramData(parsed);
+  }
+  const parsed = parseMermaidFlowchart(text);
+  if (!parsed.nodes.length && !parsed.edges.length) {
+    throw new Error('No valid flowchart content found. Expected: flowchart TD or flowchart LR followed by node and edge definitions.');
+  }
+  if (parsed.errors.length) throw new Error(`Mermaid parse issues: ${parsed.errors.join('; ')}`);
+  return mermaidToDiagramData(parsed);
+}
 
 const GRID_SNAP = 20; // Match canvas-constants; dimensions/positions align for straight connectors
 const AVG_CHAR_WIDTH = 8;

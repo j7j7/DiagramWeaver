@@ -18,33 +18,31 @@ async function openEditor(page: Page, suppress = true) {
   await page.goto("/");
   const canvas = page.getByTestId("editor-canvas");
   await canvas.locator('[data-node-id="box"]').waitFor();
-  // Wait until the restored tab has finished its initial fit.
+  // The slide strip mounts after the canvas and shifts its vertical zoom anchor.
+  await expect(page.getByRole("button", { name: "Duplicate slide", exact: true })).toBeEnabled();
   await expect.poll(async () => (await readView(canvas)).k).toBe(2.5);
   return canvas;
 }
 
-function readView(canvas: Locator) {
-  return canvas.evaluate(el => {
+function readView(canvas: Locator, deltaY?: number) {
+  // Read the anchor and dispatch in one browser task so layout cannot shift in between.
+  return canvas.evaluate((el, deltaY) => {
     const rect = el.getBoundingClientRect();
     const matrix = new DOMMatrix(getComputedStyle(el.querySelector("[data-diagram-layer]")!).transform);
-    return {
+    const view = {
       x: matrix.e, y: matrix.f, k: matrix.a,
       anchorX: innerWidth * 0.6 - rect.left, anchorY: innerHeight / 2 - rect.top,
     };
-  });
-}
-
-function wheel(canvas: Locator, deltaY: number) {
-  return canvas.evaluate((el, deltaY) => {
+    if (deltaY === undefined) return { ...view, prevented: false };
     const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY });
     el.dispatchEvent(event);
-    return event.defaultPrevented;
+    return { ...view, prevented: event.defaultPrevented };
   }, deltaY);
 }
 
 async function checkZoom(canvas: Locator, base: number, deltaY: number) {
-  const before = await readView(canvas);
-  expect(await wheel(canvas, deltaY)).toBe(true);
+  const before = await readView(canvas, deltaY);
+  expect(before.prevented).toBe(true);
   const k = Math.max(0.1, Math.min(2.5, before.k * Math.pow(base, deltaY)));
   await expect.poll(async () => (await readView(canvas)).k).toBeCloseTo(k, 4);
   const after = await readView(canvas);
@@ -79,6 +77,30 @@ test("viewer retains its separate wheel speed and anchor", async ({page}) => {
   await checkZoom(canvas, 0.995, -2.5);
 });
 
+test("wheel zoom reuses the presentation history key until slide content changes", async ({page}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("dw:presentationThumbnailUpdates:enabled", "false");
+    let count = 0;
+    JSON.stringify = new Proxy(JSON.stringify, {
+      apply(target, receiver, args) {
+        const snapshot = args[0];
+        if (snapshot?.v === 1 && snapshot.diagram?.nodes?.length === 0 && snapshot.presentation?.decks?.length) {
+          document.documentElement.dataset.historyKeys = String(++count);
+        }
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+  });
+  const canvas = await openEditor(page);
+  const keys = () => page.evaluate(() => Number(document.documentElement.dataset.historyKeys ?? 0));
+  await expect.poll(keys).toBeGreaterThan(0);
+  const before = await keys();
+  for (const delta of [80, 40, -40, -80]) await checkZoom(canvas, 0.9975, delta);
+  expect(await keys()).toBe(before);
+  await page.getByRole("button", {name: "Duplicate slide", exact: true}).click();
+  await expect.poll(keys).toBeGreaterThan(before);
+});
+
 test("wheel effects recover after a gesture and stay on at a zoom limit", async ({page}) => {
   const canvas = await openEditor(page);
   const active = "data-perf-interacting";
@@ -111,8 +133,8 @@ test("opting out keeps effects active and the search overlay blocks zoom", async
   const box = (await canvas.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.45, {button: "right"});
   await expect(page.getByPlaceholder("Search resources...")).toHaveCount(2, {timeout: 3000});
-  const before = await readView(canvas);
-  expect(await wheel(canvas, 100)).toBe(false);
+  const before = await readView(canvas, 100);
+  expect(before.prevented).toBe(false);
   expect(await readView(canvas)).toEqual(before);
   await page.mouse.click(10, 10);
   await expect(page.getByPlaceholder("Search resources...")).toHaveCount(1);

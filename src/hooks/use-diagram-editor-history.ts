@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DiagramData } from "@/lib/types";
 import type { TabState } from "@/hooks/use-diagram-tabs";
 import type { SelectedItem } from "@/components/editor/diagram-editor-types";
@@ -197,12 +197,13 @@ export function useDiagramEditorHistory({
     }));
   }, [commitSnapshotString]);
 
-  const presentationHistoryKey = presentationReady
-    ? serializeEditorHistorySnapshot({
-        diagram: { nodes: [], connections: [], groupings: [] },
-        presentation,
-      })
-    : "";
+  const presentationHistoryKey = useMemo(() => {
+    if (!presentationReady) return "";
+    return serializeEditorHistorySnapshot({
+      diagram: { nodes: [], connections: [], groupings: [] },
+      presentation,
+    });
+  }, [presentationReady, presentation]);
 
   useEffect(() => {
     if (historyTimeoutRef.current) {

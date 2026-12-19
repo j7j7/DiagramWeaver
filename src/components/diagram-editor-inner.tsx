@@ -321,6 +321,8 @@ export function DiagramEditorInner({
   refreshCanvas,
   updateHistory,
   closeTabDialogOpen,
+  downloadFilename,
+  onConfirmDownload,
   setCloseTabDialogOpen,
   pendingCloseTabId,
   setPendingCloseTabId,
@@ -1301,7 +1303,24 @@ export function DiagramEditorInner({
           onDelete={onDeleteUserDefinedObject}
           onEdit={onEditUserDefinedObject}
         />
-        <AlertDialog open={closeTabDialogOpen} onOpenChange={setCloseTabDialogOpen}>
+        <AlertDialog open={Boolean(downloadFilename)} onOpenChange={(open) => {
+          if (!open) onConfirmDownload(false);
+        }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Did the download finish?</AlertDialogTitle>
+              <AlertDialogDescription className="break-words">
+                Check your downloads for <strong>{downloadFilename}</strong>. Confirm only if the file
+                was saved successfully. Otherwise, keep your changes open and try again.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <Button onClick={() => onConfirmDownload(true)}>File saved</Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+        <AlertDialog open={closeTabDialogOpen && !downloadFilename} onOpenChange={setCloseTabDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>

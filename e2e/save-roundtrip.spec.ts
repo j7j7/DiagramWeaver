@@ -4,7 +4,7 @@ import { canCompressLayerReplaceToVisibleIds, stripConnectionDefaults } from "@/
 import { parseDiagramJsonSync } from "@/lib/diagram-json-import";
 import { clampConnectionAnimation, DEFAULT_CONNECTION_ANIMATION } from "@/lib/connection-animation";
 import { extractEmbeddedPresentations } from "@/lib/extract-embedded-presentations";
-import { IMPORT_MAX_JSON_BYTES, getUtf8ByteLength, parseImportJsonText } from "@/lib/import-json-limits";
+import { IMPORT_MAX_JSON_BYTES, IMPORT_MAX_SUB_DIAGRAM_DEPTH, getUtf8ByteLength, parseImportJsonText } from "@/lib/import-json-limits";
 import { getDefaultLayersConfig } from "@/lib/layers-utils";
 import { applyDiagramDelta, computeDiagramDelta } from "@/lib/presentation-delta";
 import { createPresentationPrimarySlide } from "@/lib/presentation-primary-slide";
@@ -228,6 +228,22 @@ test("oversized UTF-8 diagrams stay unsaved and only offer a separate backup", a
     expect(result.written).toBeUndefined();
     expect(result.download).toBe(backup ? "active.backup.json" : undefined);
   }
+});
+
+test("save accepts the import depth limit but leaves deeper diagrams unsaved", async () => {
+  const nest = (child: DiagramData): DiagramData => ({
+    nodes: [{id: "parent", type: "generic.object.rectangle", subDiagramId: "sub"}],
+    connections: [], subDiagrams: {sub: child},
+  });
+  let tree = diagram("leaf");
+  for (let i = 0; i < IMPORT_MAX_SUB_DIAGRAM_DEPTH; i++) tree = nest(tree);
+  const atLimit = await save(tree);
+  expect(atLimit.ok).toBe(true);
+  expect(parseDiagramJsonSync(parseImportJsonText(atLimit.written!)).subDiagrams).toBeDefined();
+  const tooDeep = await save(nest(tree));
+  expect(tooDeep.ok).toBe(false);
+  expect(tooDeep.saved).toEqual([]);
+  expect(tooDeep.written).toBeUndefined();
 });
 
 test("deeply nested objects travel with the exported diagram without unrelated library entries", () => {

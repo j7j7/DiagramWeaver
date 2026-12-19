@@ -789,68 +789,6 @@ export function newTimelineBarAxisLabelId(nodeId: string): string {
   return `${nodeId}-tba-${u}`;
 }
 
-/** Memo key for `DiagramNode` re-render equality */
-export function timelineBarMemoPayload(n: DiagramNodeData): string {
-  const x = n as DiagramNodeData & {
-    timelineBarSections?: TimelineBarSectionData[];
-    timelineBarSizing?: string;
-    timelineBarOrientation?: string;
-    timelineBarShowTicks?: boolean;
-    timelineBarTickMarkers?: boolean;
-    timelineBarSectionBorder?: boolean;
-    timelineBarSectionBorderWidth?: number;
-    timelineBarSectionBorderColor?: string;
-    cornerRadius?: number;
-    backgroundStyle?: string;
-    backgroundColor?: string;
-    backgroundColors?: string[];
-    timelineBarHueStepDeg?: number;
-    timelineBarAxisLabels?: TimelineBarAxisLabelData[];
-    timelineBarLabelsFollowFirstSection?: boolean;
-    fontSize?: number;
-    fontFamily?: string;
-    textJustify?: string;
-    textVerticalPosition?: string;
-    fontWeight?: string;
-    fontStyle?: string;
-    textDecoration?: string;
-    textOpacity?: number;
-    lineHeight?: number;
-    letterSpacing?: number;
-    textTransform?: string;
-  };
-  return JSON.stringify([
-    x.timelineBarSections,
-    x.timelineBarSizing,
-    x.timelineBarOrientation,
-    x.timelineBarShowTicks,
-    x.timelineBarTickMarkers,
-    x.timelineBarSectionBorder,
-    x.timelineBarSectionBorderWidth,
-    x.timelineBarSectionBorderColor,
-    x.cornerRadius,
-    x.backgroundStyle,
-    x.backgroundColor,
-    x.backgroundColors,
-    x.timelineBarHueStepDeg,
-    x.timelineBarAxisLabels,
-    x.timelineBarAxisLabelFontSize,
-    x.timelineBarAxisLabelFontFamily,
-    x.timelineBarLabelsFollowFirstSection,
-    x.fontSize,
-    x.fontFamily,
-    x.textJustify,
-    x.textVerticalPosition,
-    x.fontWeight,
-    x.fontStyle,
-    x.textDecoration,
-    x.textOpacity,
-    x.lineHeight,
-    x.letterSpacing,
-    x.textTransform,
-  ]);
-}
-
 /**
  * Horizontal widths for bar segments (user units), sum ≈ innerWidth.
  */

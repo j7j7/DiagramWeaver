@@ -79,12 +79,31 @@ export function nodeBoundingBoxForFit(n: PositionedNode): {
   if (isTimelineNodeType(n.type)) {
     return computeTimelineOuterBounds(n as DiagramNodeData);
   }
-  const dims = measureNodeDims(n);
-  const x = n.x!;
-  const y = n.y!;
-  const nodeWidth = n.sizeMode === "custom" && n.width ? n.width : dims.width;
-  const nodeHeight = n.sizeMode === "custom" && n.height ? n.height : dims.height;
-  return { minX: x, minY: y, maxX: x + nodeWidth, maxY: y + nodeHeight };
+  return nodeContainerBounds(n);
+}
+
+/** DiagramNode rotates its container around the centre. Keep layout dimensions unrotated. */
+export function nodeContainerBounds(n: PositionedNode) {
+  const { x, y } = n;
+  const angle = Math.abs((n.rotation ?? 0) % 180);
+  const useExactSize = n.sizeMode === "custom" || (angle !== 0 && isShapeNodeType(n.type));
+  let width = useExactSize ? n.width : undefined;
+  let height = useExactSize ? n.height : undefined;
+  if (!width || !height) {
+    const dims = measureNodeDims(n);
+    width ||= dims.width;
+    height ||= dims.height;
+  }
+  if (!angle) return { minX: x, minY: y, maxX: x + width, maxY: y + height };
+
+  const radians = angle * Math.PI / 180;
+  const cos = angle === 90 ? 0 : Math.abs(Math.cos(radians));
+  const sin = Math.sin(radians);
+  const halfWidth = (width * cos + height * sin) / 2;
+  const halfHeight = (width * sin + height * cos) / 2;
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  return { minX: cx - halfWidth, minY: cy - halfHeight, maxX: cx + halfWidth, maxY: cy + halfHeight };
 }
 
 export const measureNodeDims = (n: PositionedNode) => {

@@ -19,7 +19,10 @@ import { stripPresentationImagesForHistory } from "@/lib/editor-history-snapshot
 import type { TabState } from "@/hooks/use-diagram-tabs";
 import type { DiagramEditorToastFn } from "@/components/editor/diagram-editor-inner-props";
 import { prepareDiagramDataForJsonExport } from "@/lib/user-defined-objects";
-import { IMPORT_MAX_JSON_BYTES, formatImportMaxJsonSizeMb, getUtf8ByteLength } from "@/lib/import-json-limits";
+import {
+  IMPORT_MAX_JSON_BYTES, IMPORT_MAX_SUB_DIAGRAM_DEPTH, assertSubDiagramDepthWithinLimit,
+  formatImportMaxJsonSizeMb, getUtf8ByteLength,
+} from "@/lib/import-json-limits";
 
 function getFilenameStem(filename: string) {
   return filename.replace(/\.[^.]+$/, "") || filename;
@@ -45,6 +48,7 @@ export interface CreateDiagramSaveHandlerParams {
   getTab: (tabId: string) => TabState | null;
   updateTab: (tabId: string, updates: Partial<TabState>) => void;
   canSaveTab?: (tabId: string) => boolean;
+  confirmDownload?: (filename: string) => Promise<boolean>;
   markTabAsSaved: (tabId: string, savedDataHash: string, slidesChanged: boolean) => void;
   toast: DiagramEditorToastFn;
   getPresentationForTab: (tabId: string) => {
@@ -62,6 +66,7 @@ export interface CreateDiagramSaveHandlerParams {
 export function createDiagramSaveHandler({
   activeTabId,
   canSaveTab,
+  confirmDownload,
   getTab,
   updateTab,
   markTabAsSaved,
@@ -73,6 +78,16 @@ export function createDiagramSaveHandler({
     if (!targetTabId || (canSaveTab && !canSaveTab(targetTabId))) return false;
     const targetTab = getTab(targetTabId);
     if (!targetTab) return false;
+    try {
+      assertSubDiagramDepthWithinLimit(targetTab.diagramData);
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "Diagram not saved",
+        description: `Reduce sub-diagram nesting to ${IMPORT_MAX_SUB_DIAGRAM_DEPTH} levels so the file can be reopened.`,
+      });
+      return false;
+    }
 
     const presentation = getPresentationForTab(targetTabId);
     const presentationDecks = presentation?.decks ?? [];
@@ -275,6 +290,8 @@ export function createDiagramSaveHandler({
       toast({ title: "Download cancelled", description: "Your changes are still unsaved." });
       return false;
     }
-    return finishSave(suggestedName, "Your diagram download has started.");
+    // A browser may accept the click and subsequently block or cancel the download.
+    if (!(await confirmDownload?.(suggestedName))) return false;
+    return finishSave(suggestedName, "Your diagram download was confirmed.");
   };
 }

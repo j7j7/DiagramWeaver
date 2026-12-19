@@ -17,13 +17,13 @@ import { useLayers } from '@/hooks/use-layers';
 import { useLayerAnimation } from '@/hooks/use-layer-animation';
 import { useConnectionAnimationIdlePause } from '@/hooks/use-connection-animation-idle';
 import { collectAllIdsInDiagram, sanitizeImportedDiagram } from '@/lib/import-sanitize';
-import { assertImportJsonSize, parseImportJsonText, readImportJsonResponse } from '@/lib/import-json-limits';
+import { IMPORT_MAX_SUB_DIAGRAM_DEPTH, assertImportJsonSize, assertSubDiagramDepthWithinLimit, parseImportJsonText, readImportJsonResponse } from '@/lib/import-json-limits';
 import { enrichDiagramResourceMetadata } from '@/lib/resource-catalog';
 import { parseDiagramJson, parseDiagramJsonSync } from '@/lib/diagram-json-import';
 import { getDiagramAtStack, updateDiagramAtStack, addSubDiagramAtStack, removeSubDiagramAtStack } from '@/lib/sub-diagram-utils';
 import { sanitizeViewState } from '@/lib/view-state-utils';
-import { parseMermaidFlowchart, parseMermaidClassDiagram, parseMermaidSequenceDiagram, detectMermaidDiagramType } from '@/lib/mermaid-parser';
-import { mermaidToDiagramData, classDiagramToDiagramData, sequenceDiagramToDiagramData } from '@/lib/mermaid-to-diagram';
+import { detectMermaidDiagramType } from '@/lib/mermaid-parser';
+import { importMermaidDiagram } from '@/lib/mermaid-to-diagram';
 import { applyMindmapHueAnchorsAfterVisualChanges } from "@/lib/mindmap-layout";
 import { themeManager, DEFAULT_THEMES } from '@/lib/theme-manager';
 import { readThemeMenuHueStepDegFromStorage } from '@/lib/theme-menu-hue-step';
@@ -166,11 +166,8 @@ import {
   getUserDefinedObjectDragItem,
   loadUserDefinedObjectsLibrary,
   mergeDiagramObjectsIntoLibrary,
-  findNewUserDefinedObjectsForLibrary,
-  collectUserDefinedObjectsFromDiagramTree,
   resolveGroupForUserDefinedCreation,
   saveUserDefinedObjectsLibrary,
-  saveUserDefinedObjectsLibraryImmediate,
   updateUserDefinedObjectFromEditDiagram,
   propagateUserDefinedObjectToDiagram,
   attachUserDefinedObjectToDiagram,
@@ -248,6 +245,10 @@ export default function DiagramEditor() {
   const [exportDialogFormat, setExportDialogFormat] = React.useState<'png' | 'gif'>('png');
   const [closeTabDialogOpen, setCloseTabDialogOpen] = React.useState(false);
   const [pendingCloseTabId, setPendingCloseTabId] = React.useState<string | null>(null);
+  const [downloadConfirmation, setDownloadConfirmation] = React.useState<{
+    filename: string;
+    resolve: (saved: boolean) => void;
+  } | null>(null);
   const [sidebarOpen, setSidebarOpen] = React.useState<boolean>(false);
   const [leftPanelCollapsed, setLeftPanelCollapsed] = React.useState<boolean>(false);
   const [leftSidebarMode, setLeftSidebarMode] = React.useState<LeftSidebarMode>("enabled");
@@ -259,6 +260,7 @@ export default function DiagramEditor() {
   const [userDefinedObjectsLibrary, setUserDefinedObjectsLibrary] = React.useState<
     Record<string, UserDefinedObject>
   >(() => (typeof window !== 'undefined' ? loadUserDefinedObjectsLibrary() : {}));
+  const libraryRef = useRef(userDefinedObjectsLibrary);
   const [createUserDefinedObjectDialogOpen, setCreateUserDefinedObjectDialogOpen] =
     React.useState(false);
   const [manageUserDefinedObjectsDialogOpen, setManageUserDefinedObjectsDialogOpen] =
@@ -2090,27 +2092,28 @@ export default function DiagramEditor() {
 
   const persistUserDefinedObjectsLibrary = React.useCallback(
     (next: Record<string, UserDefinedObject>) => {
+      if (!saveUserDefinedObjectsLibrary(next)) {
+        toast({
+          variant: 'destructive',
+          title: 'Object library not saved',
+          description: 'Check browser storage permissions and available space, then try again.',
+        });
+        return false;
+      }
+      // Several tabs can restore embedded objects before the next render.
+      libraryRef.current = next;
       setUserDefinedObjectsLibrary(next);
-      saveUserDefinedObjectsLibrary(next);
+      return true;
     },
-    [],
+    [toast],
   );
 
   const absorbDiagramUserDefinedObjects = React.useCallback(
     (data: DiagramData, options?: { notify?: boolean; notifyEachCreated?: boolean }) => {
-      if (Object.keys(collectUserDefinedObjectsFromDiagramTree(data)).length === 0) return;
-
-      let added: UserDefinedObject[] = [];
-      setUserDefinedObjectsLibrary((prev) => {
-        added = findNewUserDefinedObjectsForLibrary(prev, data);
-        const merged = mergeDiagramObjectsIntoLibrary(prev, data);
-        if (options?.notifyEachCreated) {
-          saveUserDefinedObjectsLibraryImmediate(merged);
-        } else {
-          saveUserDefinedObjectsLibrary(merged);
-        }
-        return merged;
-      });
+      const prev = libraryRef.current;
+      const merged = mergeDiagramObjectsIntoLibrary(prev, data);
+      if (merged === prev || !persistUserDefinedObjectsLibrary(merged)) return;
+      const added = Object.values(merged).filter(obj => !prev[obj.id]);
 
       if (options?.notifyEachCreated) {
         for (const obj of added) {
@@ -2130,7 +2133,7 @@ export default function DiagramEditor() {
         });
       }
     },
-    [toast],
+    [toast, persistUserDefinedObjectsLibrary],
   );
 
   const tabsUserDefinedHydratedRef = React.useRef(false);
@@ -2173,10 +2176,10 @@ export default function DiagramEditor() {
       if (!group) return;
       try {
         const created = createUserDefinedObjectFromGroup(name, group, currentDiagramData);
-        persistUserDefinedObjectsLibrary({
-          ...userDefinedObjectsLibrary,
+        if (!persistUserDefinedObjectsLibrary({
+          ...libraryRef.current,
           [created.id]: created,
-        });
+        })) return;
         setCurrentDiagramData((prev) =>
           attachUserDefinedObjectToDiagram(prev, created, group.memberIds),
         );
@@ -2192,7 +2195,7 @@ export default function DiagramEditor() {
         });
       }
     },
-    [selectedItemIds, currentDiagramData, userDefinedObjectsLibrary, persistUserDefinedObjectsLibrary, setCurrentDiagramData, toast],
+    [selectedItemIds, currentDiagramData, persistUserDefinedObjectsLibrary, setCurrentDiagramData, toast],
   );
 
   const handleRenameUserDefinedObject = React.useCallback(
@@ -2209,12 +2212,9 @@ export default function DiagramEditor() {
 
   const handleDeleteUserDefinedObject = React.useCallback(
     (id: string) => {
-      setUserDefinedObjectsLibrary((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        saveUserDefinedObjectsLibrary(next);
-        return next;
-      });
+      const next = { ...libraryRef.current };
+      delete next[id];
+      if (!persistUserDefinedObjectsLibrary(next)) return;
       for (const tabSummary of tabs) {
         const tab = getTab(tabSummary.id);
         if (!tab) continue;
@@ -2225,7 +2225,7 @@ export default function DiagramEditor() {
       }
       toast({ title: 'Object removed', description: 'Removed from your library and resource list.' });
     },
-    [tabs, getTab, updateTab, toast],
+    [tabs, getTab, updateTab, toast, persistUserDefinedObjectsLibrary],
   );
 
   const handleEditUserDefinedObject = React.useCallback(
@@ -2255,11 +2255,7 @@ export default function DiagramEditor() {
     }
     const editDiagram = activeTab?.diagramData ?? tabDiagramData;
     const updated = updateUserDefinedObjectFromEditDiagram(existing, editDiagram);
-    setUserDefinedObjectsLibrary((prev) => {
-      const next = { ...prev, [updated.id]: updated };
-      saveUserDefinedObjectsLibrary(next);
-      return next;
-    });
+    if (!persistUserDefinedObjectsLibrary({ ...libraryRef.current, [updated.id]: updated })) return;
     for (const tabSummary of tabs) {
       const tab = getTab(tabSummary.id);
       if (!tab) continue;
@@ -2276,6 +2272,7 @@ export default function DiagramEditor() {
     activeTabId,
     tabDiagramData,
     userDefinedObjectsLibrary,
+    persistUserDefinedObjectsLibrary,
     tabs,
     getTab,
     updateTab,
@@ -2443,6 +2440,14 @@ export default function DiagramEditor() {
   );
 
   const handleCreateSubDiagram = React.useCallback((nodeId: string) => {
+    if (activeDiagramStack.length >= IMPORT_MAX_SUB_DIAGRAM_DEPTH) {
+      toast({
+        variant: 'destructive',
+        title: 'Sub-diagram limit reached',
+        description: `A diagram can contain up to ${IMPORT_MAX_SUB_DIAGRAM_DEPTH} nested levels.`,
+      });
+      return;
+    }
     const subId = generateSubDiagramId();
     const node = currentDiagramData.nodes.find((n) => n.id === nodeId);
     setDiagramData((prev) => {
@@ -2454,7 +2459,7 @@ export default function DiagramEditor() {
     });
     setActiveDiagramStack((s) => [...s, { diagramId: subId, fromNodeId: nodeId, fromNodeLabel: node?.label || 'Sub-diagram' }]);
     setSelectedItem(null);
-  }, [generateSubDiagramId, currentDiagramData, activeDiagramStack, setDiagramData]);
+  }, [generateSubDiagramId, currentDiagramData, activeDiagramStack, setDiagramData, setSelectedItem, toast]);
 
   /** Restore viewState when navigating to a diagram; use fitToView if no saved state */
   React.useEffect(() => {
@@ -2983,6 +2988,7 @@ export default function DiagramEditor() {
   );
 
   const canSaveTab = (id: string) => {
+    if (downloadConfirmation) return false;
     if (presentationStorageHydrated && !failedPresentationTabs.has(id)) return true;
     toast({
       variant: 'destructive',
@@ -2999,6 +3005,9 @@ export default function DiagramEditor() {
   const handleSave = createDiagramSaveHandler({
     activeTabId,
     canSaveTab,
+    confirmDownload: (filename) => new Promise((resolve) => {
+      setDownloadConfirmation({ filename, resolve });
+    }),
     getTab: (id) => latestGetTab.current(id),
     updateTab,
     markTabAsSaved,
@@ -3023,63 +3032,15 @@ export default function DiagramEditor() {
         const text = e.target?.result;
         if (typeof text !== 'string') return;
         const diagramType = detectMermaidDiagramType(text);
-        if (diagramType === 'sequenceDiagram') {
-          const parsed = parseMermaidSequenceDiagram(text);
-          if (parsed.participants.length === 0 && parsed.messages.length === 0) {
-            throw new Error('No valid sequence diagram content found. Expected: sequenceDiagram followed by participant and message definitions.');
-          }
-          if (parsed.errors.length > 0) {
-            const errMsg = parsed.errors.join('; ');
-            console.error('[Mermaid Import] Sequence diagram parse issues:', { errors: parsed.errors });
-            throw new Error(`Sequence diagram parse issues: ${errMsg}`);
-          }
-          const completeData = sequenceDiagramToDiagramData(parsed);
-          completeData.connections = ensureConnectionIds(completeData.connections || []);
-          setDiagramData({ nodes: [], connections: [], groupings: [] });
-          setTimeout(() => {
-            setDiagramData(completeData);
-            setSelectedItem(null);
-            toast({ title: 'Mermaid Imported', description: 'Your sequence diagram has been successfully imported.' });
-            setTimeout(() => editorRef.current?.fitToView(), 100);
-          }, 0);
-          return;
-        }
-        if (diagramType === 'classDiagram') {
-          const parsed = parseMermaidClassDiagram(text);
-          if (parsed.classes.length === 0 && parsed.edges.length === 0) {
-            throw new Error('No valid class diagram content found. Expected: classDiagram followed by class and inheritance definitions.');
-          }
-          if (parsed.errors.length > 0) {
-            const errMsg = parsed.errors.join('; ');
-            console.error('[Mermaid Import] Class diagram parse issues:', { errors: parsed.errors });
-            throw new Error(`Class diagram parse issues: ${errMsg}`);
-          }
-          let completeData = classDiagramToDiagramData(parsed);
-          completeData.connections = ensureConnectionIds(completeData.connections || []);
-          setDiagramData({ nodes: [], connections: [], groupings: [] });
-          setTimeout(() => {
-            setDiagramData(completeData);
-            setSelectedItem(null);
-            toast({ title: 'Mermaid Imported', description: 'Your class diagram has been successfully imported.' });
-            setTimeout(() => editorRef.current?.fitToView(), 100);
-          }, 0);
-          return;
-        }
-        const parsed = parseMermaidFlowchart(text);
-        if (parsed.nodes.length === 0 && parsed.edges.length === 0) {
-          throw new Error('No valid flowchart content found. Expected: flowchart TD or flowchart LR followed by node and edge definitions.');
-        }
-        if (parsed.errors.length > 0) {
-          const errMsg = parsed.errors.join('; ');
-          console.error('[Mermaid Import] Parse issues:', { errors: parsed.errors, nodes: parsed.nodes.length, edges: parsed.edges.length });
-          throw new Error(`Mermaid parse issues: ${errMsg}`);
-        }
-        let completeData = await mermaidToDiagramData(parsed);
+        const completeData = await importMermaidDiagram(text, diagramType);
+        completeData.connections = ensureConnectionIds(completeData.connections || []);
+        const label = diagramType === 'sequenceDiagram' ? 'sequence diagram'
+          : diagramType === 'classDiagram' ? 'class diagram' : 'diagram';
         setDiagramData({ nodes: [], connections: [], groupings: [] });
         setTimeout(() => {
           setDiagramData(completeData);
           setSelectedItem(null);
-          toast({ title: 'Mermaid Imported', description: 'Your diagram has been successfully imported.' });
+          toast({ title: 'Mermaid Imported', description: `Your ${label} has been successfully imported.` });
           setTimeout(() => editorRef.current?.fitToView(), 100);
         }, 0);
       } catch (error) {
@@ -3122,38 +3083,8 @@ export default function DiagramEditor() {
             activeDeckId: null,
           };
 
-          if (isMermaid && diagramType === 'sequenceDiagram') {
-            const parsed = parseMermaidSequenceDiagram(text);
-            if (parsed.participants.length === 0 && parsed.messages.length === 0) {
-              throw new Error('No valid sequence diagram content found.');
-            }
-            if (parsed.errors.length > 0) {
-              throw new Error(`Sequence diagram parse issues: ${parsed.errors.join('; ')}`);
-            }
-            completeData = sequenceDiagramToDiagramData(parsed);
-          } else if (isMermaid && diagramType === 'classDiagram') {
-            const parsed = parseMermaidClassDiagram(text);
-            if (parsed.classes.length === 0 && parsed.edges.length === 0) {
-              throw new Error('No valid class diagram content found. Expected: classDiagram followed by class and inheritance definitions.');
-            }
-            if (parsed.errors.length > 0) {
-              const errMsg = parsed.errors.join('; ');
-              console.error('[Mermaid Load] Class diagram parse issues:', { errors: parsed.errors });
-              throw new Error(`Class diagram parse issues: ${errMsg}`);
-            }
-            completeData = classDiagramToDiagramData(parsed);
-          } else if (isMermaid) {
-            const parsed = parseMermaidFlowchart(text);
-            if (parsed.nodes.length === 0 && parsed.edges.length === 0) {
-              throw new Error('No valid flowchart content found. Expected: flowchart TD or flowchart LR followed by node and edge definitions.');
-            }
-            if (parsed.errors.length > 0) {
-              const errMsg = parsed.errors.join('; ');
-              console.error('[Mermaid Load] Parse issues:', { errors: parsed.errors, nodes: parsed.nodes.length, edges: parsed.edges.length });
-              throw new Error(`Mermaid parse issues: ${errMsg}`);
-            }
-            let mermaidData = await mermaidToDiagramData(parsed);
-            completeData = mermaidData;
+          if (isMermaid) {
+            completeData = await importMermaidDiagram(text, diagramType);
           } else {
             const jsonData = parseImportJsonText(text);
             const base = parseDiagramJsonSync(jsonData);
@@ -3223,27 +3154,12 @@ export default function DiagramEditor() {
         const isMermaid = /\.(mmd|mermaid)$/.test(file.name.toLowerCase()) || diagramType !== null;
         let completeData: DiagramData;
 
-        if (isMermaid && diagramType === 'sequenceDiagram') {
-          const parsed = parseMermaidSequenceDiagram(text);
-          if (parsed.participants.length === 0 && parsed.messages.length === 0) {
-            throw new Error('No valid sequence diagram content found.');
-          }
-          completeData = sequenceDiagramToDiagramData(parsed);
-        } else if (isMermaid && diagramType === 'classDiagram') {
-          const parsed = parseMermaidClassDiagram(text);
-          if (parsed.classes.length === 0 && parsed.edges.length === 0) {
-            throw new Error('No valid class diagram content found.');
-          }
-          completeData = classDiagramToDiagramData(parsed);
-        } else if (isMermaid) {
-          const parsed = parseMermaidFlowchart(text);
-          if (parsed.nodes.length === 0 && parsed.edges.length === 0) {
-            throw new Error('No valid flowchart content found.');
-          }
-          completeData = await mermaidToDiagramData(parsed);
+        if (isMermaid) {
+          completeData = await importMermaidDiagram(text, diagramType);
         } else {
-          const jsonData = parseImportJsonText(text);
-          completeData = await parseDiagramJson(jsonData);
+          const imported = parseDiagramJsonSync(parseImportJsonText(text));
+          assertSubDiagramDepthWithinLimit(imported, activeDiagramStack.length);
+          completeData = await enrichDiagramResourceMetadata(imported);
         }
         completeData.connections = ensureConnectionIds(completeData.connections || []);
         const existingIds = collectAllIdsInDiagram(diagramData);
@@ -3264,7 +3180,7 @@ export default function DiagramEditor() {
     };
     reader.readAsText(file);
     if (event.target) event.target.value = '';
-  }, [activeDiagramStack.length, diagramData, absorbDiagramUserDefinedObjects, setCurrentDiagramData, toast, checkDiagramFileSize]);
+  }, [activeDiagramStack.length, diagramData, absorbDiagramUserDefinedObjects, setCurrentDiagramData, setSelectedItem, toast, checkDiagramFileSize]);
 
   const hasConnectionAnimationSettings = React.useCallback((connection: DiagramConnectionData) => {
     const animation = connection.animation;
@@ -3913,28 +3829,7 @@ export default function DiagramEditor() {
       let diagram: DiagramData;
 
       if (isMermaid) {
-        const diagramType = detectMermaidDiagramType(text);
-        let mermaidData: DiagramData;
-        if (diagramType === 'sequenceDiagram') {
-          const parsed = parseMermaidSequenceDiagram(text);
-          if (parsed.participants.length === 0 && parsed.messages.length === 0) {
-            throw new Error('No valid sequence diagram content in Mermaid example.');
-          }
-          mermaidData = sequenceDiagramToDiagramData(parsed);
-        } else if (diagramType === 'classDiagram') {
-          const parsed = parseMermaidClassDiagram(text);
-          if (parsed.classes.length === 0 && parsed.edges.length === 0) {
-            throw new Error('No valid class diagram content in Mermaid example.');
-          }
-          mermaidData = classDiagramToDiagramData(parsed);
-        } else {
-          const parsed = parseMermaidFlowchart(text);
-          if (parsed.nodes.length === 0 && parsed.edges.length === 0) {
-            throw new Error('No valid flowchart content in Mermaid example.');
-          }
-          mermaidData = await mermaidToDiagramData(parsed);
-        }
-        diagram = mermaidData;
+        diagram = await importMermaidDiagram(text, detectMermaidDiagramType(text));
       } else {
         const json = parseImportJsonText(text);
         diagram = await parseDiagramJson(json);
@@ -6177,6 +6072,15 @@ export default function DiagramEditor() {
         refreshCanvas={refreshCanvas}
         updateHistory={updateHistory}
         closeTabDialogOpen={closeTabDialogOpen}
+        downloadFilename={downloadConfirmation?.filename}
+        onConfirmDownload={(saved: boolean) => {
+          downloadConfirmation?.resolve(saved);
+          setDownloadConfirmation(null);
+          if (!saved) {
+            setCloseTabDialogOpen(false);
+            setPendingCloseTabId(null);
+          }
+        }}
         setCloseTabDialogOpen={setCloseTabDialogOpen}
         pendingCloseTabId={pendingCloseTabId}
         setPendingCloseTabId={setPendingCloseTabId}

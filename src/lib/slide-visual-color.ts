@@ -1,7 +1,4 @@
 import type { DiagramNodeData } from '@/lib/types';
-import { isTimelineBarNodeType, timelineBarMemoPayload } from '@/lib/timeline-bar';
-import { isSegmentedRectangleNodeType, segmentedRectangleMemoPayload } from '@/lib/segmented-rectangle';
-import { isPyramidNodeType, pyramidMemoPayload } from '@/lib/pyramid';
 
 const VISUAL_COLOR_KEYS = [
   'backgroundColor',
@@ -45,55 +42,6 @@ export function visualColorSignature(node: DiagramNodeData): string {
   const stable: Record<string, unknown> = {};
   for (const k of sortedKeys) stable[k] = fields[k];
   return JSON.stringify(stable);
-}
-
-/**
- * For `React.memo` on diagram nodes: color/frost fields plus a few non-color keys that change paint
- * but are not in {@link VISUAL_COLOR_KEYS} (e.g. border width, shadow).
- */
-export function diagramNodeVisualStylingSignature(node: DiagramNodeData): string {
-  const x = node as unknown as Record<string, unknown>;
-  const progressSig =
-    typeof node.type === 'string' && (node.type === 'generic.object.progress-bar' || node.type.endsWith('.progress-bar'))
-      ? [
-          x.progressPercent,
-          x.progressShowPercent,
-          x.progressFillStyle,
-          x.progressFillColors,
-          x.progressFillGradientAngle,
-        ].join('|')
-      : '';
-  const tbSig =
-    typeof node.type === 'string' && isTimelineBarNodeType(node.type) ? timelineBarMemoPayload(node) : '';
-  const srSig =
-    typeof node.type === 'string' && isSegmentedRectangleNodeType(node.type)
-      ? segmentedRectangleMemoPayload(node)
-      : '';
-  const pyramidSig =
-    typeof node.type === 'string' && isPyramidNodeType(node.type) ? pyramidMemoPayload(node) : '';
-  const mindmapSig =
-    typeof node.type === 'string' &&
-    (node.type === 'generic.object.mind-map-node' || node.type.endsWith('.mind-map-node'))
-      ? [x.mindmapFillMode, x.mindmapTreeDepth, x.mindmapSiblingHueIndex, x.mindmapHueAnchor, x.mindmapHueLocked, x.mindmapHueStepDeg].join('|')
-      : '';
-  return [
-    visualColorSignature(node),
-    x.borderWidth,
-    x.shadow,
-    x.roundedEdges,
-    x.cornerRadius,
-    x.nodeSize,
-    x.noIconBackground,
-    x.iconGreyscale,
-    x.iconColorEnabled,
-    x.highlightAnimGlowIntensity,
-    x.compositeBodyShape,
-    progressSig,
-    tbSig,
-    srSig,
-    pyramidSig,
-    mindmapSig,
-  ].join('\0');
 }
 
 /** True when fill/border uses gradient paint — CSS cannot blend gradient strings; use opacity crossfade instead. */

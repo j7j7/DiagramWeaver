@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { UserDefinedObject } from '@/lib/types';
+import { UserDefinedObjectPreview } from './user-defined-object-preview';
 
 interface UserDefinedObjectsManageDialogProps {
   open: boolean;
@@ -66,10 +67,7 @@ export function UserDefinedObjectsManageDialog({
                   key={obj.id}
                   className="flex items-center gap-2 rounded-md border p-2"
                 >
-                  <span
-                    className="shrink-0 inline-flex [&_svg]:w-8 [&_svg]:h-8"
-                    dangerouslySetInnerHTML={{ __html: obj.iconSvg }}
-                  />
+                  <UserDefinedObjectPreview svg={obj.iconSvg} size={32} />
                   <div className="flex-1 min-w-0">
                     {renamingId === obj.id ? (
                       <Input

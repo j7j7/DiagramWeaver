@@ -151,6 +151,27 @@ test("cancelling a download-only save keeps the tab open and modified", async ({
   await expect(page.locator(".rounded-t-md").filter({hasText: "Diagram 2"})).toContainText("●");
 });
 
+test.describe("blocked downloads", () => {
+  test.use({ acceptDownloads: false });
+  test("an accepted click followed by a blocked download leaves Save and Close recoverable", async ({ page }, info) => {
+    const editor = new EditorPage(page, new PerfLogger(info.outputDir, "blocked", {}));
+    await editor.gotoEditor();
+    await editor.createNewTab();
+    await editor.dropViaMobileEvent(PALETTE.roundedRectangle, DROP_POSITIONS.rect1);
+    await page.evaluate(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
+    await page.getByLabel("Close Diagram 2").click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Save", exact: true }).click();
+    expect(await (await download).failure()).toBeTruthy();
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.locator(".rounded-t-md").filter({hasText: "Diagram 2"})).toContainText("●");
+    await expect(editor.canvas().locator("[data-node-id]")).toHaveCount(1);
+    await page.getByLabel("Close Diagram 2").click();
+    await expect(page.getByRole("alertdialog")).toContainText("Unsaved Changes");
+  });
+});
+
 test("switching tabs while a pan is pending leaves each diagram's nodes in its own tab", async ({ page }) => {
   await page.addInitScript(() => {
     const node = { id: "original", type: "generic.object.rectangle", x: 50, y: 40, label: "Original" };

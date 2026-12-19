@@ -6,6 +6,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '../ui/tooltip';
 import { usePalettePointerDrag } from '@/hooks/use-palette-pointer-drag';
 import type { UserDefinedObject } from '@/lib/types';
 import { getUserDefinedObjectDragItem } from '@/lib/user-defined-objects';
+import { UserDefinedObjectPreview } from './user-defined-object-preview';
 
 interface DraggableUserDefinedItemProps {
   object: UserDefinedObject;
@@ -45,10 +46,7 @@ export function DraggableUserDefinedItem({
               isCompact ? 'flex-row gap-2 py-1 px-2' : ''
             }`}
           >
-            <span
-              className="inline-flex items-center justify-center text-muted-foreground [&_svg]:w-6 [&_svg]:h-6"
-              dangerouslySetInnerHTML={{ __html: object.iconSvg }}
-            />
+            <UserDefinedObjectPreview svg={object.iconSvg} size={24} />
             {!isCompact && (
               <span className="text-[10px] leading-tight text-center text-muted-foreground line-clamp-2 w-full">
                 {object.name}
