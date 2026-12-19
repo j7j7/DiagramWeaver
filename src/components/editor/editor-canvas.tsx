@@ -483,7 +483,7 @@ interface EditorCanvasProps {
   alignmentGuidesEnabled?: boolean;
   /** Options → solid-first fill while nodes move on canvas (see `simplifyVisualNodeForCanvasDrag`). */
   simplifyFillsDuringCanvasDragEnabled?: boolean;
-  /** Options → strip shadows on every object during pan/drag/resize (default on). */
+  /** Options → strip shadows on every object during pan/zoom/drag/resize (default on). */
   suppressShadowsOnAllObjectsDuringCanvasDragEnabled?: boolean;
   /** Options → hover/select highlight: glow (default) or solid outline. */
   selectionHighlightStyle?: SelectionHighlightStyle;
@@ -551,7 +551,7 @@ interface EditorCanvasProps {
 export type EditorCanvasHandle = {
   /** Width/height of the canvas host for fit math (matches pointer / transform coordinates). */
   getCanvasHostViewportForFit: () => { width: number; height: number } | null;
-  /** True while pan/drag/resize perf mode suppresses shadows (`data-perf-interacting`). */
+  /** True while pan/zoom/drag/resize perf mode suppresses shadows (`data-perf-interacting`). */
   isCanvasPerfInteractionActive: () => boolean;
   /** Abort an in-flight presentation strip thumbnail capture (e.g. when the user pans). */
   abortPresentationThumbnailCapture: () => void;
@@ -1167,17 +1167,18 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
   // ============================================================================
   // Manages canvas panning and zooming
   // - transform: Current canvas transform (x, y, k/scale)
-  // - handleWheel: Processes mouse wheel events for zooming
   // - handleFitToView: Auto-fits diagram to viewport
   // - setTransform: Updates transform state
   // See: src/hooks/use-canvas-transform.ts
-  const { transform, setTransform, handleWheel, handleFitToView } = useCanvasTransform({
+  const { transform, setTransform, isWheelZooming, handleFitToView } = useCanvasTransform({
     externalTransform,
     onTransformChange,
     canvasRef,
     processedNodes,
     processedZones,
     wheelZoomDisabled: searchModalOpen || wheelZoomSuppressed,
+    wheelZoomBase: 0.9975,
+    trackWheelZoom: suppressShadowsOnAllObjectsDuringCanvasDragEnabled,
   });
 
   const overlapClickThroughRef = useRef<(e: React.MouseEvent, domHitId: string) => boolean>(() => false);
@@ -3644,7 +3645,8 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
           data-selection-highlight={selectionHighlightStyle}
           data-perf-interacting={
             suppressShadowsOnAllObjectsDuringCanvasDragEnabled &&
-            (isCanvasItemDragging || isCanvasItemResizing || isPanning)
+            (isCanvasItemDragging || isCanvasItemResizing || isPanning ||
+              (isWheelZooming && !snapshotCaptureActive && gifExportAnimationTimeSeconds === null))
               ? "true"
               : undefined
           }
@@ -3655,7 +3657,6 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUpOrLeave}
           onMouseLeave={handleMouseUpOrLeave}
-          onWheel={handleWheel}
           onTouchStart={handleTouchStartWithPanDismiss}
           onTouchMove={handleTouchMoveWithPanDismiss}
           onTouchEnd={handleTouchEnd}

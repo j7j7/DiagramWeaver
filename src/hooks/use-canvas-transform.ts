@@ -1,6 +1,8 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useEffectEvent, useMemo } from "react";
 import { nodeBoundingBoxForFit, type PositionedNode, type PositionedGroup } from "@/components/editor/canvas-constants";
 import { getCanvasElementSizeForImageCapture } from "@/lib/presentation-viewport-fit";
+
+const WHEEL_ZOOM_IDLE_MS = 180;
 
 export interface Transform {
   x: number;
@@ -16,6 +18,9 @@ interface UseCanvasTransformOptions {
   processedZones: PositionedGroup[];
   /** When true, wheel zoom is disabled (e.g. when search modal or overlay is open) */
   wheelZoomDisabled?: boolean;
+  /** Scale multiplier per wheel delta unit. The editor zooms more gently than the viewer. */
+  wheelZoomBase?: number;
+  trackWheelZoom?: boolean;
 }
 
 export function useCanvasTransform({
@@ -25,6 +30,8 @@ export function useCanvasTransform({
   processedNodes,
   processedZones,
   wheelZoomDisabled = false,
+  wheelZoomBase = 0.995,
+  trackWheelZoom = false,
 }: UseCanvasTransformOptions) {
   const [internalTransform, setInternalTransform] = useState<Transform>({ x: 0, y: 0, k: 1 });
   // Stabilize transform reference: only produce a new object when x/y/k actually change.
@@ -43,42 +50,47 @@ export function useCanvasTransform({
     }
   }, [onTransformChange]);
 
-  const handleWheel = useCallback((e: React.WheelEvent) => {
-    if (wheelZoomDisabled || !canvasRef.current) return;
-    const { deltaY } = e;
-    const rect = canvasRef.current.getBoundingClientRect();
-    const s = Math.pow(0.9975, deltaY); // More precise zoom (twice as precise)
-    
-    const newK = Math.max(0.1, Math.min(transform.k * s, 2.5)); // Max zoom set to 250% (2.5x)
-    
-    // Only update position if zoom actually changed (not at limit)
-    if (newK !== transform.k) {
-      // Use center of visible canvas area instead of mouse cursor position
-      // The canvas rect.left already accounts for sidebar, so we just need to browser center
-      if (typeof window === 'undefined') return; // SSR guard
-      const browserViewportCenterX = window.innerWidth / 2;
-      const browserViewportCenterY = window.innerHeight / 2;
-      
-      // Manual 10% adjustment to test horizontal center offset
-      const adjustedCenterX = browserViewportCenterX + (window.innerWidth * 0.1);
-      
-      // Convert adjusted browser viewport center to canvas-relative coordinates
-      // rect.left already includes the sidebar offset, so no need to subtract it again
-      const canvasRelativeCenterX = adjustedCenterX - rect.left;
-      const canvasRelativeCenterY = browserViewportCenterY - rect.top;
-      
-      // Convert to canvas coordinates (accounting for current transform)
-      const canvasCenterX = (canvasRelativeCenterX - transform.x) / transform.k;
-      const canvasCenterY = (canvasRelativeCenterY - transform.y) / transform.k;
-      
-      // Calculate new position to keep the same canvas point at browser viewport center
-      const newX = canvasRelativeCenterX - canvasCenterX * newK;
-      const newY = canvasRelativeCenterY - canvasCenterY * newK;
-      
-      setTransform({ x: newX, y: newY, k: newK });
-    }
-    // If zoom didn't change (at limit), do nothing - no position updates
-  }, [transform, canvasRef, setTransform, wheelZoomDisabled]);
+  const [isWheelZooming, setIsWheelZooming] = useState(false);
+
+  // Use the latest committed transform without rebinding the listener on each frame.
+  const zoomOnWheel = useEffectEvent((canvas: HTMLDivElement, event: WheelEvent) => {
+    event.preventDefault();
+    const k = Math.max(0.1, Math.min(transform.k * Math.pow(wheelZoomBase, event.deltaY), 2.5));
+    if (k === transform.k) return false;
+
+    // Preserve the existing viewport anchor, expressed in canvas coordinates.
+    const rect = canvas.getBoundingClientRect();
+    const cx = window.innerWidth / 2 + window.innerWidth * 0.1 - rect.left;
+    const cy = window.innerHeight / 2 - rect.top;
+    const anchorX = (cx - transform.x) / transform.k;
+    const anchorY = (cy - transform.y) / transform.k;
+    setTransform({ x: cx - anchorX * k, y: cy - anchorY * k, k });
+    return trackWheelZoom;
+  });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || wheelZoomDisabled) return;
+    let idleTimer: number | undefined;
+    const onWheel = (event: WheelEvent) => {
+      if (!zoomOnWheel(canvas, event)) return;
+      if (idleTimer === undefined) setIsWheelZooming(true);
+      else window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        idleTimer = undefined;
+        setIsWheelZooming(false);
+      }, WHEEL_ZOOM_IDLE_MS);
+    };
+
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener("wheel", onWheel);
+      if (idleTimer !== undefined) {
+        window.clearTimeout(idleTimer);
+        setIsWheelZooming(false);
+      }
+    };
+  }, [canvasRef, wheelZoomDisabled]);
 
   const handleFitToView = useCallback(() => {
     if (!canvasRef.current) return;
@@ -220,56 +232,10 @@ export function useCanvasTransform({
     setTransform({ x, y, k });
   }, [processedNodes, processedZones, canvasRef, setTransform]);
 
-  // Fix passive wheel event listener
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const handleWheelEvent = (e: WheelEvent) => {
-      if (wheelZoomDisabled) return;
-      e.preventDefault();
-      const { deltaY } = e;
-      const rect = canvas.getBoundingClientRect();
-      const s = Math.pow(0.995, deltaY);
-      
-      const newK = Math.max(0.1, Math.min(transform.k * s, 2.5));
-      
-      // Only update position if zoom actually changed (not at limit)
-      if (newK !== transform.k) {
-        // Use center of browser viewport instead of mouse cursor position
-        if (typeof window === 'undefined') return; // SSR guard
-        const browserViewportCenterX = window.innerWidth / 2;
-        const browserViewportCenterY = window.innerHeight / 2;
-        
-        // Manual 10% adjustment to test horizontal center offset
-        const adjustedCenterX = browserViewportCenterX + (window.innerWidth * 0.1);
-        
-        // Convert adjusted browser viewport center to canvas-relative coordinates
-        // rect.left already includes the sidebar offset, so no need to subtract it again
-        const canvasRelativeCenterX = adjustedCenterX - rect.left;
-        const canvasRelativeCenterY = browserViewportCenterY - rect.top;
-        
-        // Use actual zoom ratio, not raw scaling factor
-        const actualZoomRatio = newK / transform.k;
-        const newX = canvasRelativeCenterX - (canvasRelativeCenterX - transform.x) * actualZoomRatio;
-        const newY = canvasRelativeCenterY - (canvasRelativeCenterY - transform.y) * actualZoomRatio;
-        
-        setTransform({ x: newX, y: newY, k: newK });
-      }
-      // If zoom didn't change (at limit), do nothing - no position updates
-    };
-
-    canvas.addEventListener('wheel', handleWheelEvent, { passive: false });
-    
-    return () => {
-      canvas.removeEventListener('wheel', handleWheelEvent);
-    };
-  }, [transform, canvasRef, setTransform, wheelZoomDisabled]);
-
   return {
     transform,
     setTransform,
-    handleWheel,
+    isWheelZooming,
     handleFitToView,
   };
 }

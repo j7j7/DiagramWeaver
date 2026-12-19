@@ -190,6 +190,7 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
     externalTransform,
     onTransformChange,
     canvasRef,
+    wheelZoomDisabled: !isClient, // The canvas mounts after the loading placeholder.
     processedNodes,
     processedZones,
   });
