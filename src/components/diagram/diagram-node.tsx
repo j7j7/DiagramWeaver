@@ -16,6 +16,7 @@ import {
   getIconBevelViewportSize,
   type IconBevelSampleNode,
 } from "@/lib/icon-bevel";
+import type { Transform } from "@/hooks/use-canvas-transform";
 import type { DiagramNodeData, RichTextRun } from "@/lib/types";
 import { getPlainTextFromRuns, labelToRuns, normalizeRuns, resolvedFontWeightFromRuns } from "@/lib/rich-text";
 import {
@@ -56,7 +57,7 @@ import { getIconTileAnchorSize } from "@/lib/icon-bevel";
 import { getTextStylingCSS, extractTextStylingFromNode } from "@/lib/text-styling";
 import { getIconGlyphSize, getNodeSizeDimensions } from "@/lib/visual-styling";
 import { isDiagramRasterIconTile, resolveIconGlyphCssFilter, resolveActiveIconColor } from "@/lib/icon-glyph-filter";
-import { diagramNodeVisualStylingSignature } from "@/lib/slide-visual-color";
+import { deepEqual } from "@/lib/json-diff";
 import { simplifyVisualNodeForCanvasDrag } from "@/lib/canvas-drag-fill-simplify";
 import { transitionShorthandWithDelay } from "@/lib/css-transition-with-delay";
 import { getHighlightAnimStyleForNode } from "@/lib/highlight-anim";
@@ -115,7 +116,6 @@ import { LineVertexHandles } from "./line-endpoint-handles";
 import { getConnectorLineVertices, isConnectorLineGeometryClosed, connectorLinePointBounds, type LinePathStyle } from "@/lib/line-curve-path";
 import {
   computeTimelineOuterBounds,
-  timelinePresentationSignature,
   timelineCardBounds,
   layoutTimelineEntriesAbs,
   timelineDragSolveFromDiagramPoint,
@@ -132,9 +132,6 @@ import { TimelineCard } from "./shapes/timeline-card";
 import { TimelineMarkerDialog } from "@/components/editor/timeline-marker-dialog";
 import { buildSyntheticTimelineEntryCardNode } from "@/lib/timeline-styling";
 import { normalizeCompositeBodyShapeKind } from "@/lib/shape-type-swap";
-import { isTimelineBarNodeType, timelineBarMemoPayload } from "@/lib/timeline-bar";
-import { isSegmentedRectangleNodeType, segmentedRectangleMemoPayload } from "@/lib/segmented-rectangle";
-import { isPyramidNodeType, pyramidMemoPayload } from "@/lib/pyramid";
 import {
   syncClosedConnectorLineBorderWidth,
   syncClosedConnectorVisualBorderFromLineStyling,
@@ -388,7 +385,7 @@ interface DiagramNodeProps {
   onHoverChange?: (id: string, itemType: 'node' | 'zone', isHovered: boolean) => void;
   onConnect?: (connectionOptions?: { style?: 'pathways' | 'bezier', curvature?: number; sourceItemId?: string }) => void;
   isConnectMode?: boolean;
-  transform?: { x: number; y: number; k: number }; // Canvas transform for coordinate conversion
+  transformRef: React.RefObject<Transform>;
   canvasRef?: React.RefObject<HTMLDivElement | null>; // Canvas ref for coordinate conversion
   /** Z-index for order-aware connection layering (when set, overrides default 2) */
   stackZIndex?: number;
@@ -449,9 +446,9 @@ interface DiagramNodeProps {
   timelineActiveEntryId?: string | null;
   /** Timeline: entry ids selected on this node (multi-card); combines with `timelineActiveEntryId` for stroke */
   timelineSelectedEntryIds?: ReadonlySet<string>;
-  onTimelineEntrySelect?: (entryId: string | null, additive?: boolean) => void;
+  onTimelineEntrySelect?: (nodeId: string, entryId: string | null, additive?: boolean) => void;
   /** Timeline: tap on card without drag — selects node + cards (editor wires canvas handler) */
-  onTimelineCardTap?: (entryId: string, e: React.MouseEvent | React.PointerEvent) => void;
+  onTimelineCardTap?: (node: DiagramNodeData, entryId: string, e: React.MouseEvent | React.PointerEvent) => void;
   /** Right-click context menu from a timeline card hit-target */
   onTimelineEntryContextMenu?: (e: React.MouseEvent, node: DiagramNodeData, entryId: string) => void;
   /** Right-click on spine — arc ratio (0–1) used when adding a card */
@@ -469,95 +466,12 @@ interface DiagramNodeProps {
   visualStylingPanelOpen?: boolean;
 }
 
-function isProgressBarType(t: string | undefined): boolean {
-  return t === "generic.object.progress-bar" || !!t?.endsWith(".progress-bar");
-}
-
-function progressBarMemoPayload(n: Record<string, unknown>): string {
-  return JSON.stringify([
-    n.progressPercent,
-    n.progressShowPercent,
-    n.progressFillStyle,
-    n.progressFillColors,
-    n.progressFillGradientAngle,
-  ]);
-}
-
 function areDiagramNodePropsEqual(prev: DiagramNodeProps, next: DiagramNodeProps): boolean {
-  if (prev.node !== next.node) {
-    const p = prev.node;
-    const n = next.node;
-    if (diagramNodeVisualStylingSignature(p) !== diagramNodeVisualStylingSignature(n)) return false;
-    if (p.id !== n.id || p.x !== n.x || p.y !== n.y || p.label !== n.label ||
-        JSON.stringify((p as any).richLabel) !== JSON.stringify((n as any).richLabel) ||
-        p.width !== n.width || p.height !== n.height || p.type !== n.type ||
-        (p as any).rotation !== (n as any).rotation || p.tag !== n.tag ||
-        (p as any).cornerRadius !== (n as any).cornerRadius ||
-        (p as any).headingEdge !== (n as any).headingEdge ||
-        (p as any).headingLabel !== (n as any).headingLabel ||
-        JSON.stringify((p as any).richHeadingLabel) !== JSON.stringify((n as any).richHeadingLabel) ||
-        (p as any).headingBackgroundColor !== (n as any).headingBackgroundColor ||
-        (p as any).headingBackgroundStyle !== (n as any).headingBackgroundStyle ||
-        (p as any).headingTextColor !== (n as any).headingTextColor ||
-        (p as any).highlightAnim !== (n as any).highlightAnim ||
-        (p as any).highlightAnimDurationSec !== (n as any).highlightAnimDurationSec ||
-        (p as any).highlightAnimIntervalSec !== (n as any).highlightAnimIntervalSec ||
-        (p as any).highlightAnimGlowColor !== (n as any).highlightAnimGlowColor ||
-        (p as any).highlightAnimGlowIntensity !== (n as any).highlightAnimGlowIntensity ||
-        (p as any).highlightAnimMode !== (n as any).highlightAnimMode) {
-      return false;
-    }
-    if (JSON.stringify((p as any).chart) !== JSON.stringify((n as any).chart)) return false;
-    if (JSON.stringify((p as any).card) !== JSON.stringify((n as any).card)) return false;
-    const pUml = (p as any).umlClass;
-    const nUml = (n as any).umlClass;
-    if (JSON.stringify(pUml) !== JSON.stringify(nUml)) return false;
-    const pProg = isProgressBarType(p.type) ? progressBarMemoPayload(p as any) : '';
-    const nProg = isProgressBarType(n.type) ? progressBarMemoPayload(n as any) : '';
-    if (pProg !== nProg) return false;
-    const pTb = isTimelineBarNodeType(p.type) ? timelineBarMemoPayload(p) : '';
-    const nTb = isTimelineBarNodeType(n.type) ? timelineBarMemoPayload(n) : '';
-    if (pTb !== nTb) return false;
-    const pSr = isSegmentedRectangleNodeType(p.type) ? segmentedRectangleMemoPayload(p) : '';
-    const nSr = isSegmentedRectangleNodeType(n.type) ? segmentedRectangleMemoPayload(n) : '';
-    if (pSr !== nSr) return false;
-    const pPy = isPyramidNodeType(p.type) ? pyramidMemoPayload(p) : '';
-    const nPy = isPyramidNodeType(n.type) ? pyramidMemoPayload(n) : '';
-    if (pPy !== nPy) return false;
-    const pLine = p as any;
-    const nLine = n as any;
-    if (pLine.startPos && nLine.startPos) {
-      if (pLine.startPos.x !== nLine.startPos.x || pLine.startPos.y !== nLine.startPos.y ||
-          pLine.endPos.x !== nLine.endPos.x || pLine.endPos.y !== nLine.endPos.y) {
-        return false;
-      }
-    } else if (pLine.startPos !== nLine.startPos) {
-      return false;
-    }
-    if (pLine.linePathStyle !== nLine.linePathStyle) return false;
-    if (pLine.lineSmoothJoints !== nLine.lineSmoothJoints) return false;
-    if (JSON.stringify(pLine.lineControlPoints ?? []) !== JSON.stringify(nLine.lineControlPoints ?? [])) return false;
-    if (isTimelineNodeType(p.type) || isTimelineNodeType(n.type)) {
-      if (timelinePresentationSignature(p) !== timelinePresentationSignature(n)) return false;
-    }
-    if (isMindmapNodeType(p.type) || isMindmapNodeType(n.type)) {
-      const mmSig = (x: DiagramNodeData) =>
-        JSON.stringify([
-          (x as any).mindmapParentId,
-          (x as any).mindmapChildIds,
-          (x as any).mindmapAngleDeg,
-          (x as any).mindmapRadiusPx,
-          (x as any).mindmapFillMode,
-          (x as any).mindmapHueStepDeg,
-          (x as any).mindmapHueLocked,
-          (x as any).mindmapTreeDepth,
-          (x as any).mindmapSiblingHueIndex,
-          (x as any).mindmapHueAnchor,
-          (x as any).compositeBodyShape,
-        ]);
-      if (mmSig(p) !== mmSig(n)) return false;
-      if (prev.diagramNodesForMindmap !== next.diagramNodesForMindmap) return false;
-    }
+  // Pan/zoom keeps the node reference. Layout can also clone unchanged JSON after
+  // an edit, so compare the complete record before skipping a cloned node.
+  if (prev.node !== next.node && !deepEqual(prev.node, next.node)) return false;
+  if (prev.diagramNodesForMindmap !== next.diagramNodesForMindmap && isMindmapNodeType(next.node.type)) {
+    return false;
   }
   return prev.isSelected === next.isSelected &&
     prev.isMultiSelected === next.isMultiSelected &&
@@ -566,9 +480,10 @@ function areDiagramNodePropsEqual(prev: DiagramNodeProps, next: DiagramNodeProps
     prev.pointerEventsPassThrough === next.pointerEventsPassThrough &&
     prev.hoverEnabled === next.hoverEnabled &&
     prev.isReadOnly === next.isReadOnly &&
-    prev.transform?.x === next.transform?.x &&
-    prev.transform?.y === next.transform?.y &&
-    prev.transform?.k === next.transform?.k &&
+    prev.transformRef === next.transformRef &&
+    prev.canvasRef === next.canvasRef &&
+    prev.isHighlighted === next.isHighlighted &&
+    prev.isTargetable === next.isTargetable &&
     prev.onClick === next.onClick &&
     prev.onSelectForEdit === next.onSelectForEdit &&
     prev.onContextMenu === next.onContextMenu &&
@@ -643,7 +558,7 @@ function DiagramNodeInner({
   onHoverChange,
   onConnect,
   isConnectMode,
-  transform,
+  transformRef,
   canvasRef,
   stackZIndex,
   pointerEventsPassThrough = false,
@@ -2216,7 +2131,7 @@ function DiagramNodeInner({
               : undefined
           }
           onEditMarker={editMarker}
-          onSpinePointerDown={() => onTimelineEntrySelect?.(null)}
+          onSpinePointerDown={() => onTimelineEntrySelect?.(node.id, null)}
           slideColorTransition={timelineShapeSlidePaintTransition}
         />
       );
@@ -2724,16 +2639,16 @@ function DiagramNodeInner({
       setIsEditingLabel(false);
       setIsOpen(false);
       if (onTimelineCardTap) {
-        onTimelineCardTap(entryId, e);
+        onTimelineCardTap(node, entryId, e);
       } else {
-        onTimelineEntrySelect?.(entryId, false);
+        onTimelineEntrySelect?.(node.id, entryId, false);
       }
       const entry = (node.timelineEntries ?? []).find((x) => x.id === entryId);
       if (!entry) return;
       setTimelineEditEntryId(entryId);
       setIsEditingTimelineEntryLabel(true);
     },
-    [isReadOnly, onUpdate, isTimelineNode, node.timelineEntries, onTimelineEntrySelect, onTimelineCardTap],
+    [isReadOnly, onUpdate, isTimelineNode, node, onTimelineEntrySelect, onTimelineCardTap],
   );
 
   const handleTimelineEntryRichSubmit = useCallback(
@@ -3081,14 +2996,15 @@ function DiagramNodeInner({
         (typeof document !== "undefined"
           ? (document.querySelector('[data-testid="editor-canvas"]') as HTMLElement | null)
           : null);
-      if (!canvasEl || transform == null) return null;
+      if (!canvasEl) return null;
+      const transform = transformRef.current;
       const rect = canvasEl.getBoundingClientRect();
       return {
         x: (clientX - rect.left - transform.x) / transform.k,
         y: (clientY - rect.top - transform.y) / transform.k,
       };
     },
-    [canvasRef, transform],
+    [canvasRef, transformRef],
   );
 
   // Resize handlers
@@ -3139,10 +3055,8 @@ function DiagramNodeInner({
     
     let deltaX = e.clientX - resizeStartPos.current.pointerClientX;
     let deltaY = e.clientY - resizeStartPos.current.pointerClientY;
-    if (transform) {
-      deltaX = deltaX / transform.k;
-      deltaY = deltaY / transform.k;
-    }
+    deltaX /= transformRef.current.k;
+    deltaY /= transformRef.current.k;
     
     let newWidth = resizeStartPos.current.startWidth;
     let newHeight = resizeStartPos.current.startHeight;
@@ -3586,7 +3500,7 @@ function DiagramNodeInner({
         session,
         ev.clientX,
         ev.clientY,
-        transform,
+        transformRef.current,
         ev.shiftKey,
       );
       setTimelineCardResizeLive({ entryId: session.entryId, width: next.width, height: next.height });
@@ -3613,7 +3527,7 @@ function DiagramNodeInner({
           session,
           ev.clientX,
           ev.clientY,
-          transform,
+          transformRef.current,
           ev.shiftKey,
         );
         const n = timelineEntryResizeNodeRef.current;
@@ -3637,7 +3551,7 @@ function DiagramNodeInner({
       document.removeEventListener("pointercancel", finish, true);
       suppressTimelineCanvasDragRef.current = false;
     };
-  }, [isResizingTimelineEntry, transform, onUpdate, onDraggingChange]);
+  }, [isResizingTimelineEntry, transformRef, onUpdate, onDraggingChange]);
 
   const beginRealLineVertexDrag = useCallback(
     (e: Pick<MouseEvent, "clientX" | "clientY">, vertexIndex: number) => {
@@ -3681,10 +3595,8 @@ function DiagramNodeInner({
 
     let deltaX = e.clientX - lineVertexDragRef.current.clientX;
     let deltaY = e.clientY - lineVertexDragRef.current.clientY;
-    if (transform) {
-      deltaX = deltaX / transform.k;
-      deltaY = deltaY / transform.k;
-    }
+    deltaX /= transformRef.current.k;
+    deltaY /= transformRef.current.k;
 
     const { vertexIndex, initialVertices } = lineVertexDragRef.current;
     const iv = initialVertices[vertexIndex];
@@ -3700,7 +3612,7 @@ function DiagramNodeInner({
     const interior = next.slice(1, -1);
     setLocalControlPoints(interior.length ? interior : null);
     latestPositionsRef.current = { startPos: next[0], endPos: next[next.length - 1] };
-  }, [transform]);
+  }, [transformRef]);
   
   const handleLineVertexDragEnd = useCallback(() => {
     if (onUpdate && lineVertexDragRef.current) {
@@ -3837,10 +3749,8 @@ function DiagramNodeInner({
       if (!drag) return;
       let deltaX = e.clientX - drag.clientX;
       let deltaY = e.clientY - drag.clientY;
-      if (transform) {
-        deltaX = deltaX / transform.k;
-        deltaY = deltaY / transform.k;
-      }
+      deltaX /= transformRef.current.k;
+      deltaY /= transformRef.current.k;
       const rot = node.rotation ?? 0;
       if (rot) {
         const rad = (-rot * Math.PI) / 180;
@@ -3871,7 +3781,7 @@ function DiagramNodeInner({
         height: fitted.height,
       });
     },
-    [transform, node],
+    [transformRef, node],
   );
 
   const handleVectorVertexDragEnd = useCallback(() => {
@@ -3987,7 +3897,7 @@ function DiagramNodeInner({
         initialEv.preventDefault();
         initialEv.stopPropagation();
         verts = getConnectorLineVertices(synth as any);
-        onTimelineEntrySelect?.(entryId, false);
+        onTimelineEntrySelect?.(node.id, entryId, false);
         onDraggingChange?.(true);
         setTimelineCardInteractionActive(true);
         timelineEntryDragLiveRef.current = {
@@ -4039,9 +3949,9 @@ function DiagramNodeInner({
             ev.stopPropagation();
             timelineCardClickSuppressRef.current = true;
             if (onTimelineCardTap) {
-              onTimelineCardTap(entryId, ev as unknown as React.PointerEvent);
+              onTimelineCardTap(node, entryId, ev as unknown as React.PointerEvent);
             } else {
-              onTimelineEntrySelect?.(entryId, false);
+              onTimelineEntrySelect?.(node.id, entryId, false);
               onClick?.(ev as unknown as React.MouseEvent, node);
             }
             return;
@@ -4154,12 +4064,12 @@ function DiagramNodeInner({
     if (!cornerRadiusDragRef.current) return;
     const { startX, startValue } = cornerRadiusDragRef.current;
     let deltaX = e.clientX - startX;
-    if (transform) deltaX = deltaX / transform.k;
+    deltaX /= transformRef.current.k;
     const sensitivity = 80; // pixels for full 0->1 range
     const newValue = Math.max(0, Math.min(1, startValue + deltaX / sensitivity));
     latestCornerRadiusRef.current = newValue;
     setLocalCornerRadius(newValue);
-  }, [transform]);
+  }, [transformRef]);
 
   const handleCornerRadiusDragEnd = useCallback(() => {
     if (onUpdate) {
@@ -4257,7 +4167,7 @@ function DiagramNodeInner({
     touchLongPressTimerRef.current = setTimeout(() => {
       touchLongPressTimerRef.current = null;
       const down = touchDownClientRef.current;
-      if (!down || transform == null) return;
+      if (!down) return;
       const grabDiag = canvasClientToDiagram(down.x, down.y);
       if (!grabDiag) return;
       touchLongPressArmedRef.current = true;
@@ -4655,9 +4565,9 @@ function DiagramNodeInner({
                               return;
                             }
                             if (onTimelineCardTap) {
-                              onTimelineCardTap(entry.id, e);
+                              onTimelineCardTap(node, entry.id, e);
                             } else {
-                              onTimelineEntrySelect?.(entry.id, false);
+                              onTimelineEntrySelect?.(node.id, entry.id, false);
                               onClick?.(e, node);
                             }
                           }}

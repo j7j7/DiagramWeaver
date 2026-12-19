@@ -35,6 +35,7 @@ import {
 import { CanvasRulers } from "./canvas-rulers";
 import { RULER_SIZE, type PositionedNode, type PositionedGroup } from "./canvas-constants";
 import { calculateLayout } from "./canvas-layout-utils";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useCanvasTransform } from "@/hooks/use-canvas-transform";
 import { getCanvasElementSizeForImageCapture, type ContentBounds } from "@/lib/presentation-viewport-fit";
 import {
@@ -1171,7 +1172,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
   // - handleFitToView: Auto-fits diagram to viewport
   // - setTransform: Updates transform state
   // See: src/hooks/use-canvas-transform.ts
-  const { transform, setTransform, isWheelZooming, handleFitToView } = useCanvasTransform({
+  const { transform, transformRef, setTransform, isWheelZooming, handleFitToView } = useCanvasTransform({
     externalTransform,
     onTransformChange,
     canvasRef,
@@ -1353,7 +1354,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
     [setDiagramData, handleIconBorderTintFromDrop],
   );
 
-  const handleNodeResize = useCallback((nodeId: string, newWidth: number, newHeight: number, newX?: number, newY?: number) => {
+  const handleNodeResize = useStableCallback((nodeId: string, newWidth: number, newHeight: number, newX?: number, newY?: number) => {
     const resizingNode = nodesById[nodeId];
     if (resizingNode?.locked) return;
 
@@ -1400,7 +1401,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
       itemType: "node",
     });
     recordGeometryNodeChange(nodeId, { width: newWidth, height: newHeight, x: newX, y: newY });
-  }, [selectedItemIds, nodesById, zonesById, operations]);
+  });
 
   const handleZoneResize = useCallback((zoneId: string, newWidth: number, newHeight: number) => {
     if (selectedItemIds.size > 1 && selectedItemIds.has(zoneId)) {
@@ -2573,7 +2574,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
   }, [closeContextMenu, onResetConnectionSettingsTrigger, simulationModeEnabled, animationToggleOnClickEnabled, isConnectMode, onNodeClickInConnectMode, onItemSelect, onCardElementSelect, handleSimulationElementPrimaryClick, onAnimationDisabledSourcesChange, animationDisabledSources, diagramData, selectedItemIds, attemptOverlapClickThroughSelect]);
 
   /** Tap on a timeline card (pointer-up without drag): selects the node + updates card selection; Shift toggles multi-card keys without dropping the parent node from an existing multi-select. */
-  const handleTimelineCardTap = useCallback(
+  const handleTimelineCardTap = useStableCallback(
     (node: DiagramNodeData, entryId: string, e: React.MouseEvent | React.PointerEvent) => {
       const additiveCards = e.shiftKey || e.ctrlKey || e.metaKey;
 
@@ -2605,7 +2606,6 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
         );
       }
     },
-    [handleNodeClick, isConnectMode, simulationModeEnabled, onTimelineEntrySelect, selectedItemIds],
   );
 
   const handleNodeContextMenu = useCallback((e: React.MouseEvent, node: DiagramNodeData) => {
@@ -2695,7 +2695,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
     getOverlapStackAtClientPoint,
   ]);
 
-  const handleTimelineEntryContextMenu = useCallback(
+  const handleTimelineEntryContextMenu = useStableCallback(
     (e: React.MouseEvent, node: DiagramNodeData, entryId: string) => {
       if (isEventFromEditableElement(e)) return;
       if (suppressContextMenuIfRightClickPanned(e)) return;
@@ -2742,24 +2742,9 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
       setLastRightClickItemId(anchorId);
       handleContextMenu(e, anchorId, "node", { timelineEntryId: entryId, timelineSpineArcRatio: undefined });
     },
-    [
-      simulationModeEnabled,
-      openSimulationMenu,
-      selectedItemIds,
-      selectedItemId,
-      nodesById,
-      onItemSelect,
-      setSelectedItem,
-      onTimelineEntrySelect,
-      onResetConnectionSettingsTrigger,
-      handleContextMenu,
-      suppressContextMenuIfRightClickPanned,
-      getOverlapStackAtClientPoint,
-      connectionSlots.sortedItemIds,
-    ],
   );
 
-  const handleTimelineSpineContextMenu = useCallback(
+  const handleTimelineSpineContextMenu = useStableCallback(
     (e: React.MouseEvent, node: DiagramNodeData, arcRatio: number) => {
       if (isEventFromEditableElement(e)) return;
       if (suppressContextMenuIfRightClickPanned(e)) return;
@@ -2812,21 +2797,6 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
         timelineEntryId: undefined,
       });
     },
-    [
-      simulationModeEnabled,
-      openSimulationMenu,
-      selectedItemIds,
-      selectedItemId,
-      nodesById,
-      onItemSelect,
-      setSelectedItem,
-      onTimelineEntrySelect,
-      onResetConnectionSettingsTrigger,
-      handleContextMenu,
-      suppressContextMenuIfRightClickPanned,
-      getOverlapStackAtClientPoint,
-      connectionSlots.sortedItemIds,
-    ],
   );
 
   nodeClickHandlerRef.current = handleNodeClick;
@@ -2851,18 +2821,17 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
     [],
   );
 
-  const onSelectNodeForEditStable = useCallback((node: DiagramNodeData) => {
+  const onNodeConnect = useStableCallback(onConnect);
+  const onNodeVertexFocus = useStableCallback(onConnectorLineVertexFocus);
+  const onNodeTimelineEntrySelect = useStableCallback(onTimelineEntrySelect);
+
+  const onSelectNodeForEditStable = useStableCallback((node: DiagramNodeData) => {
     closeContextMenu();
     setSimulationMenuState(null);
     onResetConnectionSettingsTrigger?.();
     onCardElementSelect?.(node.id, null);
     onItemSelect({ ...node, itemType: "node" }, false);
-  }, [
-    closeContextMenu,
-    onResetConnectionSettingsTrigger,
-    onCardElementSelect,
-    onItemSelect,
-  ]);
+  });
 
   const onDiagramNodeContextMenuStable = useCallback(
     (e: React.MouseEvent, nodeHint?: DiagramNodeData) => {
@@ -4068,9 +4037,9 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                   hoverEnabled={hoverEnabledForRender}
                   isReadOnly={isReadOnly}
                   onHoverChange={handleHoverChange}
-                  onConnect={onConnect}
+                  onConnect={onNodeConnect}
                   isConnectMode={isConnectMode && selectedItemId === node.id}
-                  transform={transform}
+                  transformRef={transformRef}
                   canvasRef={canvasRef}
                   pointerEventsPassThrough={pointerEventsPassThroughIds.has(node.id)}
                   animationStyle={nodeAnimationStyles?.get(node.id)}
@@ -4096,21 +4065,15 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                         ? connectorLineFocusedVertex.vertexIndex
                         : null
                   }
-                  onConnectorLineVertexFocus={onConnectorLineVertexFocus}
+                  onConnectorLineVertexFocus={onNodeVertexFocus}
                   timelineActiveEntryId={snapshotCaptureActive ? null : timelineActiveEntryId}
                   timelineSelectedEntryIds={
                     snapshotCaptureActive
                       ? EMPTY_TIMELINE_CARD_SELECTION_IDS
                       : timelineSelectedEntryIdsByNodeId.get(node.id) ?? EMPTY_TIMELINE_CARD_SELECTION_IDS
                   }
-                  onTimelineEntrySelect={
-                    onTimelineEntrySelect
-                      ? (entryId, additive) => onTimelineEntrySelect(node.id, entryId, additive)
-                      : undefined
-                  }
-                  onTimelineCardTap={
-                    !isReadOnly ? (entryId, ev) => handleTimelineCardTap(node, entryId, ev) : undefined
-                  }
+                  onTimelineEntrySelect={onNodeTimelineEntrySelect}
+                  onTimelineCardTap={isReadOnly ? undefined : handleTimelineCardTap}
                   onTimelineEntryContextMenu={handleTimelineEntryContextMenu}
                   onTimelineSpineContextMenu={handleTimelineSpineContextMenu}
                   cardSelectedElementId={
@@ -4147,7 +4110,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                     hoverEnabled={false}
                     isReadOnly={true}
                     suppressShadowsDuringCanvasDrag={!suppressShadowsOnAllObjectsDuringCanvasDragEnabled}
-                    transform={transform}
+                    transformRef={transformRef}
                     canvasRef={canvasRef}
                     hasLinkedSubDiagram={getHasLinkedSubDiagram?.(previewNode) ?? Boolean(previewNode.subDiagramId)}
                     diagramNodesForMindmap={diagramData.nodes}
@@ -4210,9 +4173,9 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                     hoverEnabled={hoverEnabledForRender}
                     isReadOnly={isReadOnly}
                     onHoverChange={handleHoverChange}
-                    onConnect={onConnect}
+                    onConnect={onNodeConnect}
                     isConnectMode={isConnectMode && selectedItemId === node.id}
-                    transform={transform}
+                    transformRef={transformRef}
                     canvasRef={canvasRef}
                     pointerEventsPassThrough={pointerEventsPassThroughIds.has(node.id)}
                     animationStyle={nodeAnimationStyles?.get(node.id)}
@@ -4238,21 +4201,15 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                           ? connectorLineFocusedVertex.vertexIndex
                           : null
                     }
-                    onConnectorLineVertexFocus={onConnectorLineVertexFocus}
+                    onConnectorLineVertexFocus={onNodeVertexFocus}
                     timelineActiveEntryId={snapshotCaptureActive ? null : timelineActiveEntryId}
                     timelineSelectedEntryIds={
                       snapshotCaptureActive
                         ? EMPTY_TIMELINE_CARD_SELECTION_IDS
                         : timelineSelectedEntryIdsByNodeId.get(node.id) ?? EMPTY_TIMELINE_CARD_SELECTION_IDS
                     }
-                    onTimelineEntrySelect={
-                      onTimelineEntrySelect
-                        ? (entryId, additive) => onTimelineEntrySelect(node.id, entryId, additive)
-                        : undefined
-                    }
-                    onTimelineCardTap={
-                      !isReadOnly ? (entryId, ev) => handleTimelineCardTap(node, entryId, ev) : undefined
-                    }
+                    onTimelineEntrySelect={onNodeTimelineEntrySelect}
+                    onTimelineCardTap={isReadOnly ? undefined : handleTimelineCardTap}
                     onTimelineEntryContextMenu={handleTimelineEntryContextMenu}
                     onTimelineSpineContextMenu={handleTimelineSpineContextMenu}
                     cardSelectedElementId={
@@ -4353,7 +4310,7 @@ export const EditorCanvas = React.forwardRef<EditorCanvasHandle, EditorCanvasPro
                   onUpdate={handleNodeUpdate}
                   hoverEnabled={false}
                   isReadOnly={true}
-                  transform={transform}
+                  transformRef={transformRef}
                   canvasRef={canvasRef}
                   hasLinkedSubDiagram={getHasLinkedSubDiagram?.(previewNode) ?? Boolean(previewNode.subDiagramId)}
                   diagramNodesForMindmap={diagramData.nodes}

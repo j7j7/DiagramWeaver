@@ -85,9 +85,19 @@ test("wheel effects recover after a gesture and stay on at a zoom limit", async 
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.45);
   const before = await readView(canvas);
+  // The gesture can finish between Playwright polls on a busy browser.
+  await canvas.evaluate((el, attribute) => {
+    const observer = new MutationObserver(() => {
+      if (el.getAttribute(attribute) !== "true") return;
+      observer.disconnect();
+      el.setAttribute("data-observed-wheel-effect", "true");
+    });
+    observer.observe(el, { attributes: true, attributeFilter: [attribute] });
+  }, active);
   await page.mouse.wheel(0, 120);
-  await expect(canvas).toHaveAttribute(active, "true", {timeout: 2000});
+  await expect(canvas).toHaveAttribute("data-observed-wheel-effect", "true", {timeout: 2000});
   expect((await readView(canvas)).k).toBeCloseTo(before.k * 0.9975 ** 120, 4);
+  await expect(canvas).not.toHaveAttribute(active, "true");
   await checkZoom(canvas, 0.9975, 9000);
   await expect(canvas).not.toHaveAttribute(active, "true");
   await checkZoom(canvas, 0.9975, 9000);

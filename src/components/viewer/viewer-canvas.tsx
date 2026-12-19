@@ -195,7 +195,7 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
   const hasFittedToViewRef = useRef(false);
 
   // Canvas transform (pan/zoom)
-  const { transform: internalTransform, setTransform: setInternalTransform, handleFitToView } = useCanvasTransform({
+  const { transform: internalTransform, transformRef, setTransform: setInternalTransform, handleFitToView } = useCanvasTransform({
     externalTransform,
     onTransformChange,
     canvasRef,
@@ -608,7 +608,7 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
                   animationStyle={nodeTransitionStyles.get(node.id)}
                   highlightAnimStaggerIndex={highlightAnimStagger.indexById.get(node.id)}
                   highlightAnimStaggerCount={highlightAnimStagger.count}
-                  transform={transform}
+                  transformRef={transformRef}
                   canvasRef={canvasRef}
                   diagramNodesForMindmap={diagramData.nodes}
                 />
@@ -654,7 +654,7 @@ export function ViewerCanvas({ diagramData, showRulers = false, onFitToView, tra
                   animationStyle={nodeTransitionStyles.get(node.id)}
                   highlightAnimStaggerIndex={highlightAnimStagger.indexById.get(node.id)}
                   highlightAnimStaggerCount={highlightAnimStagger.count}
-                  transform={transform}
+                  transformRef={transformRef}
                   canvasRef={canvasRef}
                   diagramNodesForMindmap={diagramData.nodes}
                 />

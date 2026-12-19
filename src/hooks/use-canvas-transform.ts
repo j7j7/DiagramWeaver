@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useEffectEvent, useMemo } from "react";
+import { useState, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { nodeBoundingBoxForFit, type PositionedNode, type PositionedGroup } from "@/components/editor/canvas-constants";
 import { getCanvasElementSizeForImageCapture } from "@/lib/presentation-viewport-fit";
 
@@ -42,6 +42,12 @@ export function useCanvasTransform({
   const _tk = externalTransform ? externalTransform.k : internalTransform.k;
   const transform = useMemo<Transform>(() => ({ x: _tx, y: _ty, k: _tk }), [_tx, _ty, _tk]);
   
+  // The diagram layer applies the transform. Nodes only need it during pointer events.
+  const transformRef = useRef(transform);
+  useLayoutEffect(() => {
+    transformRef.current = transform;
+  }, [transform]);
+
   const setTransform = useCallback((newTransform: Transform) => {
     if (onTransformChange) {
       onTransformChange(newTransform);
@@ -234,6 +240,7 @@ export function useCanvasTransform({
 
   return {
     transform,
+    transformRef,
     setTransform,
     isWheelZooming,
     handleFitToView,

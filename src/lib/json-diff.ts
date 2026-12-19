@@ -328,7 +328,7 @@ function findChildIndex(parentId: string, childId: string): number {
 /**
  * Deep equality check for objects
  */
-function deepEqual(a: any, b: any): boolean {
+export function deepEqual(a: any, b: any): boolean {
   if (a === b) return true;
   
   if (a == null || b == null) return a === b;
