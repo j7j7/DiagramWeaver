@@ -20,7 +20,7 @@ interface UserDefinedObjectsManageDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   objects: UserDefinedObject[];
-  onRename: (id: string, name: string) => void;
+  onRename: (object: UserDefinedObject, name: string) => void;
   onDelete: (id: string) => void;
   onEdit: (object: UserDefinedObject) => void;
 }
@@ -33,19 +33,19 @@ export function UserDefinedObjectsManageDialog({
   onDelete,
   onEdit,
 }: UserDefinedObjectsManageDialogProps) {
-  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<UserDefinedObject | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
   const startRename = (obj: UserDefinedObject) => {
-    setRenamingId(obj.id);
+    setRenaming(obj);
     setRenameValue(obj.name);
   };
 
   const commitRename = () => {
-    if (renamingId && renameValue.trim()) {
-      onRename(renamingId, renameValue.trim());
+    if (renaming && renameValue.trim()) {
+      onRename(renaming, renameValue.trim());
     }
-    setRenamingId(null);
+    setRenaming(null);
     setRenameValue('');
   };
 
@@ -69,14 +69,14 @@ export function UserDefinedObjectsManageDialog({
                 >
                   <UserDefinedObjectPreview svg={obj.iconSvg} size={32} />
                   <div className="flex-1 min-w-0">
-                    {renamingId === obj.id ? (
+                    {renaming?.id === obj.id ? (
                       <Input
                         value={renameValue}
                         onChange={(e) => setRenameValue(e.target.value)}
                         onBlur={commitRename}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') commitRename();
-                          if (e.key === 'Escape') setRenamingId(null);
+                          if (e.key === 'Escape') setRenaming(null);
                         }}
                         autoFocus
                         className="h-8"

@@ -1038,6 +1038,9 @@ const UserDefinedObjectTemplateSchema = z.object({
   nodes: z.array(DiagramNodeDataSchema),
   connections: z.array(DiagramConnectionDataSchema).default([]),
   groupings: z.array(DiagramGroupingDataSchema).optional(),
+  subDiagrams: z.record(z.string(), z.lazy((): z.ZodType<DiagramData> =>
+    DiagramDataSchema as z.ZodType<DiagramData>
+  )).optional(),
   width: z.number(),
   height: z.number(),
 });

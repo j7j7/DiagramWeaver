@@ -167,12 +167,13 @@ import {
   loadUserDefinedObjectsLibrary,
   mergeDiagramObjectsIntoLibrary,
   resolveGroupForUserDefinedCreation,
-  saveUserDefinedObjectsLibrary,
+  USER_DEFINED_OBJECTS_STORAGE_KEY,
   updateUserDefinedObjectFromEditDiagram,
   propagateUserDefinedObjectToDiagram,
   attachUserDefinedObjectToDiagram,
   removeUserDefinedObjectFromDiagram,
 } from '@/lib/user-defined-objects';
+import { commitLibraryChanges, readCurrentLibrary, type LibraryChange } from '@/lib/user-defined-library-sync';
 import { createDiagramExportHandlers } from '@/lib/diagram-editor/diagram-editor-export-handlers';
 import type { DiagramEditorToastFn } from '@/components/editor/diagram-editor-inner-props';
 
@@ -261,6 +262,7 @@ export default function DiagramEditor() {
     Record<string, UserDefinedObject>
   >(() => (typeof window !== 'undefined' ? loadUserDefinedObjectsLibrary() : {}));
   const libraryRef = useRef(userDefinedObjectsLibrary);
+  const removedLibraryObjects = useRef(new Map<string, number>());
   const [createUserDefinedObjectDialogOpen, setCreateUserDefinedObjectDialogOpen] =
     React.useState(false);
   const [manageUserDefinedObjectsDialogOpen, setManageUserDefinedObjectsDialogOpen] =
@@ -2090,9 +2092,46 @@ export default function DiagramEditor() {
     }
   };
 
-  const persistUserDefinedObjectsLibrary = React.useCallback(
+  const syncObjectLibrary = React.useCallback(
     (next: Record<string, UserDefinedObject>) => {
-      if (!saveUserDefinedObjectsLibrary(next)) {
+      // Switching to an older open diagram must not restore an object deleted in another window.
+      for (const [id, object] of Object.entries(libraryRef.current)) {
+        if (!next[id]) removedLibraryObjects.current.set(id, object.createdAt);
+      }
+      libraryRef.current = next;
+      setUserDefinedObjectsLibrary(next);
+    },
+    [],
+  );
+
+  React.useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== USER_DEFINED_OBJECTS_STORAGE_KEY) return;
+      try {
+        syncObjectLibrary(readCurrentLibrary());
+      } catch {
+        toast({ variant: 'destructive', title: 'Could not refresh object library' });
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [syncObjectLibrary, toast]);
+
+  const persistUserDefinedObjectsLibrary = React.useCallback(
+    async (changes: LibraryChange[], stillCurrent?: () => boolean) => {
+      try {
+        const result = await commitLibraryChanges(changes, stillCurrent);
+        if (result.status === 'stale') {
+          toast({ variant: 'destructive', title: 'Diagram changed', description: 'Review the latest edits and try saving again.' });
+          return false;
+        }
+        syncObjectLibrary(result.library);
+        if (result.status === 'conflict') {
+          toast({ variant: 'destructive', title: 'Object changed elsewhere', description: 'The newer library version has been kept.' });
+          return false;
+        }
+        return true;
+      } catch {
         toast({
           variant: 'destructive',
           title: 'Object library not saved',
@@ -2100,20 +2139,23 @@ export default function DiagramEditor() {
         });
         return false;
       }
-      // Several tabs can restore embedded objects before the next render.
-      libraryRef.current = next;
-      setUserDefinedObjectsLibrary(next);
-      return true;
     },
-    [toast],
+    [toast, syncObjectLibrary],
   );
 
   const absorbDiagramUserDefinedObjects = React.useCallback(
-    (data: DiagramData, options?: { notify?: boolean; notifyEachCreated?: boolean }) => {
+    async (data: DiagramData | DiagramData[], options?: { notify?: boolean; notifyEachCreated?: boolean }) => {
       const prev = libraryRef.current;
-      const merged = mergeDiagramObjectsIntoLibrary(prev, data);
-      if (merged === prev || !persistUserDefinedObjectsLibrary(merged)) return;
-      const added = Object.values(merged).filter(obj => !prev[obj.id]);
+      const merged = Array.isArray(data)
+        ? data.reduce(mergeDiagramObjectsIntoLibrary, prev)
+        : mergeDiagramObjectsIntoLibrary(prev, data);
+      if (merged === prev) return;
+      const changes = Object.keys(merged)
+        .filter(id => merged[id] !== prev[id] &&
+          (options || prev[id] || removedLibraryObjects.current.get(id) !== merged[id].createdAt))
+        .map(id => ({ id, before: prev[id], after: merged[id] }));
+      if (!changes.length || !await persistUserDefinedObjectsLibrary(changes)) return;
+      const added = changes.filter(change => !change.before).map(change => change.after);
 
       if (options?.notifyEachCreated) {
         for (const obj of added) {
@@ -2137,20 +2179,19 @@ export default function DiagramEditor() {
   );
 
   const tabsUserDefinedHydratedRef = React.useRef(false);
-  React.useEffect(() => {
-    if (!isLoaded || tabsUserDefinedHydratedRef.current) return;
-    tabsUserDefinedHydratedRef.current = true;
-    for (const tabSummary of tabs) {
-      const tab = getTab(tabSummary.id);
-      if (tab?.diagramData) {
-        absorbDiagramUserDefinedObjects(tab.diagramData);
-      }
+  const restoreLibraryObjects = React.useEffectEvent(() => {
+    if (tabsUserDefinedHydratedRef.current) {
+      void absorbDiagramUserDefinedObjects(tabDiagramData);
+      return;
     }
-  }, [isLoaded, tabs, getTab, absorbDiagramUserDefinedObjects]);
+    // Resolve all saved versions together before the first library write.
+    tabsUserDefinedHydratedRef.current = true;
+    void absorbDiagramUserDefinedObjects(tabs.flatMap(({ id }) => getTab(id)?.diagramData ?? []));
+  });
 
   React.useEffect(() => {
-    absorbDiagramUserDefinedObjects(tabDiagramData);
-  }, [activeTabId, tabDiagramData.userDefinedObjects, absorbDiagramUserDefinedObjects]);
+    if (isLoaded) restoreLibraryObjects();
+  }, [isLoaded, activeTabId, tabDiagramData.userDefinedObjects]);
 
   const canCreateUserDefinedObject = React.useMemo(
     () => resolveGroupForUserDefinedCreation(selectedItemIds, currentDiagramData) !== null,
@@ -2171,15 +2212,15 @@ export default function DiagramEditor() {
   }, [selectedItemIds, currentDiagramData, toast]);
 
   const handleConfirmCreateUserDefinedObject = React.useCallback(
-    (name: string) => {
+    async (name: string) => {
       const group = resolveGroupForUserDefinedCreation(selectedItemIds, currentDiagramData);
       if (!group) return;
       try {
-        const created = createUserDefinedObjectFromGroup(name, group, currentDiagramData);
-        if (!persistUserDefinedObjectsLibrary({
-          ...libraryRef.current,
-          [created.id]: created,
-        })) return;
+        const created = createUserDefinedObjectFromGroup(name, group, currentDiagramData, diagramData);
+        if (!await persistUserDefinedObjectsLibrary(
+          [{ id: created.id, after: created }],
+          () => activeTabIdRef.current === activeTabId && diagramDataRef.current === diagramData,
+        )) return;
         setCurrentDiagramData((prev) =>
           attachUserDefinedObjectToDiagram(prev, created, group.memberIds),
         );
@@ -2195,37 +2236,32 @@ export default function DiagramEditor() {
         });
       }
     },
-    [selectedItemIds, currentDiagramData, persistUserDefinedObjectsLibrary, setCurrentDiagramData, toast],
+    [selectedItemIds, currentDiagramData, diagramData, activeTabId, persistUserDefinedObjectsLibrary, setCurrentDiagramData, toast],
   );
 
   const handleRenameUserDefinedObject = React.useCallback(
-    (id: string, name: string) => {
-      const existing = userDefinedObjectsLibrary[id];
-      if (!existing) return;
-      persistUserDefinedObjectsLibrary({
-        ...userDefinedObjectsLibrary,
-        [id]: { ...existing, name, updatedAt: Date.now() },
-      });
+    (existing: UserDefinedObject, name: string) => {
+      const after = { ...existing, name, updatedAt: Math.max(Date.now(), existing.updatedAt + 1) };
+      void persistUserDefinedObjectsLibrary([{ id: existing.id, before: existing, after }]);
     },
-    [userDefinedObjectsLibrary, persistUserDefinedObjectsLibrary],
+    [persistUserDefinedObjectsLibrary],
   );
 
   const handleDeleteUserDefinedObject = React.useCallback(
-    (id: string) => {
-      const next = { ...libraryRef.current };
-      delete next[id];
-      if (!persistUserDefinedObjectsLibrary(next)) return;
+    async (id: string) => {
+      const deletedObject = userDefinedObjectsLibrary[id];
+      if (!deletedObject || !await persistUserDefinedObjectsLibrary([{ id, before: deletedObject }])) return;
       for (const tabSummary of tabs) {
-        const tab = getTab(tabSummary.id);
+        const tab = latestGetTab.current(tabSummary.id);
         if (!tab) continue;
-        const patched = removeUserDefinedObjectFromDiagram(tab.diagramData, id);
+        const patched = removeUserDefinedObjectFromDiagram(tab.diagramData, id, deletedObject.createdAt);
         if (patched !== tab.diagramData) {
           updateTab(tab.id, { diagramData: patched });
         }
       }
       toast({ title: 'Object removed', description: 'Removed from your library and resource list.' });
     },
-    [tabs, getTab, updateTab, toast, persistUserDefinedObjectsLibrary],
+    [tabs, userDefinedObjectsLibrary, updateTab, toast, persistUserDefinedObjectsLibrary],
   );
 
   const handleEditUserDefinedObject = React.useCallback(
@@ -2235,7 +2271,10 @@ export default function DiagramEditor() {
       createTab({
         name: `Edit: ${object.name}`,
         diagramData: buildEditDiagramFromUserDefinedObject(object),
-        userDefinedObjectEdit: { objectId: object.id, returnTabId: activeTabId },
+        userDefinedObjectEdit: {
+          objectId: object.id, returnTabId: activeTabId,
+          sourceCreatedAt: object.createdAt, sourceUpdatedAt: object.updatedAt,
+        },
       });
     },
     [activeTabId, createTab],
@@ -2253,11 +2292,26 @@ export default function DiagramEditor() {
       });
       return;
     }
+    if (editMeta.sourceUpdatedAt !== undefined &&
+        (editMeta.sourceCreatedAt !== existing.createdAt || editMeta.sourceUpdatedAt !== existing.updatedAt)) {
+      toast({ variant: 'destructive', title: 'Object changed elsewhere', description: 'Your edit tab is still open. Reopen the latest library version before applying changes.' });
+      return;
+    }
     const editDiagram = activeTab?.diagramData ?? tabDiagramData;
-    const updated = updateUserDefinedObjectFromEditDiagram(existing, editDiagram);
-    if (!persistUserDefinedObjectsLibrary({ ...libraryRef.current, [updated.id]: updated })) return;
+    let updated: UserDefinedObject;
+    try {
+      updated = updateUserDefinedObjectFromEditDiagram(existing, editDiagram);
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Save failed', description: error instanceof Error ? error.message : 'Could not save the object.' });
+      return;
+    }
+    if (updated !== existing) updated.updatedAt = Math.max(updated.updatedAt, existing.updatedAt + 1);
+    if (!await persistUserDefinedObjectsLibrary(
+      [{ id: existing.id, before: existing, after: updated }],
+      () => activeTabIdRef.current === activeTabId && latestGetTab.current(activeTabId)?.diagramData === editDiagram,
+    )) return;
     for (const tabSummary of tabs) {
-      const tab = getTab(tabSummary.id);
+      const tab = latestGetTab.current(tabSummary.id);
       if (!tab) continue;
       const patched = propagateUserDefinedObjectToDiagram(tab.diagramData, updated);
       if (patched !== tab.diagramData) {
@@ -2274,7 +2328,6 @@ export default function DiagramEditor() {
     userDefinedObjectsLibrary,
     persistUserDefinedObjectsLibrary,
     tabs,
-    getTab,
     updateTab,
     toast,
     switchTab,
@@ -2400,16 +2453,13 @@ export default function DiagramEditor() {
       // Sub not at current level: use blank or migrate from root (legacy storage)
       const atRoot = prev.subDiagrams?.[subId];
       const content = atRoot ?? { nodes: [], connections: [] };
-      if (atRoot && activeDiagramStack.length > 0) {
-        const { [subId]: _, ...restRoot } = prev.subDiagrams || {};
-        const withoutAtRoot = { ...prev, subDiagrams: Object.keys(restRoot).length ? restRoot : undefined };
-        return addSubDiagramAtStack(withoutAtRoot, activeDiagramStack, subId, content);
-      }
-      return addSubDiagramAtStack(prev, activeDiagramStack, subId, content);
+      const migrated = addSubDiagramAtStack(prev, activeDiagramStack, subId, content);
+      // Other branches in legacy files may still resolve this link at the root.
+      return atRoot ? removeSubDiagramAtStack(migrated, [], subId) : migrated;
     });
     setActiveDiagramStack((s) => [...s, { diagramId: subId, fromNodeId: node.id, fromNodeLabel: node.label || 'Sub-diagram' }]);
     setSelectedItem(null);
-  }, [activeDiagramStack, setDiagramData]);
+  }, [activeDiagramStack, setDiagramData, setSelectedItem]);
 
   const handleBreadcrumbNavigate = React.useCallback((index: number) => {
     setActiveDiagramStack((s) => s.slice(0, index));
@@ -2498,11 +2548,8 @@ export default function DiagramEditor() {
       }));
       return removeSubDiagramAtStack(withoutLink, activeDiagramStack, subId);
     });
-    if (activeDiagramStack.some((s) => s.diagramId === subId)) {
-      setActiveDiagramStack((s) => s.filter((seg) => seg.diagramId !== subId));
-    }
     setSelectedItem(null);
-  }, [currentDiagramData, activeDiagramStack, setDiagramData]);
+  }, [currentDiagramData, activeDiagramStack, setDiagramData, setSelectedItem]);
 
   const handleConnect = (targetItem: DiagramNodeData) => {
     const pendingIdsRaw = (window as unknown as { pendingConnectionSourceIds?: string[] }).pendingConnectionSourceIds;
@@ -3024,6 +3071,7 @@ export default function DiagramEditor() {
   };
 
   const handleMermaidFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (activeDiagramStack.length > 0) return handleSubDiagramFileChange(event);
     const file = event.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
@@ -3094,7 +3142,7 @@ export default function DiagramEditor() {
           }
           completeData.connections = ensureConnectionIds(completeData.connections || []);
 
-          absorbDiagramUserDefinedObjects(completeData, { notifyEachCreated: true });
+          await absorbDiagramUserDefinedObjects(completeData, { notifyEachCreated: true });
 
           const tabName = getFilenameStem(file.name);
           const loadDeck =
@@ -3145,17 +3193,19 @@ export default function DiagramEditor() {
   const handleSubDiagramFileChange = React.useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file || activeDiagramStack.length === 0 || !checkDiagramFileSize(file, event.target)) return;
+    const mermaidOnly = event.target === mermaidInputRef.current;
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
         const text = e.target?.result;
         if (typeof text !== 'string') return;
         const diagramType = detectMermaidDiagramType(text);
-        const isMermaid = /\.(mmd|mermaid)$/.test(file.name.toLowerCase()) || diagramType !== null;
+        const isMermaid = mermaidOnly || /\.(mmd|mermaid)$/i.test(file.name) || diagramType !== null;
         let completeData: DiagramData;
 
         if (isMermaid) {
           completeData = await importMermaidDiagram(text, diagramType);
+          assertSubDiagramDepthWithinLimit(completeData, activeDiagramStack.length);
         } else {
           const imported = parseDiagramJsonSync(parseImportJsonText(text));
           assertSubDiagramDepthWithinLimit(imported, activeDiagramStack.length);
@@ -3164,11 +3214,14 @@ export default function DiagramEditor() {
         completeData.connections = ensureConnectionIds(completeData.connections || []);
         const existingIds = collectAllIdsInDiagram(diagramData);
         const sanitized = sanitizeImportedDiagram(completeData, existingIds);
-        absorbDiagramUserDefinedObjects(sanitized, { notify: true });
+        if (activeTabIdRef.current !== activeTabId || diagramDataRef.current !== diagramData) {
+          throw new Error('The diagram changed while reading the file. Please try again.');
+        }
         setCurrentDiagramData(sanitized);
         setSelectedItem(null);
-        toast({ title: 'Sub-diagram imported', description: 'The diagram has been imported into this sub-diagram.' });
         setTimeout(() => editorRef.current?.fitToView(), 100);
+        await absorbDiagramUserDefinedObjects(sanitized, { notify: true });
+        toast({ title: 'Sub-diagram imported', description: 'The diagram has been imported into this sub-diagram.' });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'An unknown error occurred';
         toast({
@@ -3180,7 +3233,7 @@ export default function DiagramEditor() {
     };
     reader.readAsText(file);
     if (event.target) event.target.value = '';
-  }, [activeDiagramStack.length, diagramData, absorbDiagramUserDefinedObjects, setCurrentDiagramData, setSelectedItem, toast, checkDiagramFileSize]);
+  }, [activeTabId, activeDiagramStack.length, diagramData, absorbDiagramUserDefinedObjects, setCurrentDiagramData, setSelectedItem, toast, checkDiagramFileSize]);
 
   const hasConnectionAnimationSettings = React.useCallback((connection: DiagramConnectionData) => {
     const animation = connection.animation;

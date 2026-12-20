@@ -69,18 +69,26 @@ export function addSubDiagramAtStack(
   }));
 }
 
-/** Remove a sub-diagram from the diagram at the given stack path */
+/** Legacy links look up their target at the root when there is no local definition. */
+function usesRootFallback(diagram: DiagramData, subId: string): boolean {
+  if (!diagram.subDiagrams?.[subId] && diagram.nodes.some(node => node.subDiagramId === subId)) {
+    return true;
+  }
+  return Object.values(diagram.subDiagrams ?? {}).some(child => usesRootFallback(child, subId));
+}
+
+/** Release the child only after its last link is removed. */
 export function removeSubDiagramAtStack(
   root: DiagramData,
   stack: SubDiagramStackSegment[],
   subId: string
 ): DiagramData {
-  return updateDiagramAtStack(root, stack, (current) => {
-    const next = { ...current };
-    if (next.subDiagrams) {
-      const { [subId]: _, ...rest } = next.subDiagrams;
-      next.subDiagrams = Object.keys(rest).length ? rest : undefined;
-    }
-    return next;
+  const owner = getDiagramAtStack(root, stack).subDiagrams?.[subId] ? stack : [];
+  return updateDiagramAtStack(root, owner, (current) => {
+    if (!current.subDiagrams?.[subId]) return current;
+    if (current.nodes.some(node => node.subDiagramId === subId)) return current;
+    const { [subId]: _, ...rest } = current.subDiagrams;
+    if (!owner.length && Object.values(rest).some(child => usesRootFallback(child, subId))) return current;
+    return { ...current, subDiagrams: Object.keys(rest).length ? rest : undefined };
   });
 }

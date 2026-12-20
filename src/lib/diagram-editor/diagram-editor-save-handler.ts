@@ -16,6 +16,7 @@ import type {
   CompactAnimationStateV2,
 } from "@/lib/diagram-editor/editor-support";
 import { stripPresentationImagesForHistory } from "@/lib/editor-history-snapshot";
+import { migratePresentationDeckToMaster } from "@/lib/presentation-slide-chain";
 import type { TabState } from "@/hooks/use-diagram-tabs";
 import type { DiagramEditorToastFn } from "@/components/editor/diagram-editor-inner-props";
 import { prepareDiagramDataForJsonExport } from "@/lib/user-defined-objects";
@@ -78,8 +79,12 @@ export function createDiagramSaveHandler({
     if (!targetTabId || (canSaveTab && !canSaveTab(targetTabId))) return false;
     const targetTab = getTab(targetTabId);
     if (!targetTab) return false;
+    let diagramToSave: DiagramData;
     try {
       assertSubDiagramDepthWithinLimit(targetTab.diagramData);
+      diagramToSave = prepareDiagramDataForJsonExport(ensureDiagramLayersPersisted(targetTab.diagramData));
+      // The library may have gained deeper links since this object was placed.
+      if (diagramToSave !== targetTab.diagramData) assertSubDiagramDepthWithinLimit(diagramToSave);
     } catch {
       toast({
         variant: "destructive",
@@ -93,10 +98,12 @@ export function createDiagramSaveHandler({
     const presentationDecks = presentation?.decks ?? [];
     const activePresentationDeckId = presentation?.activeDeckId;
     // References must resolve against the exact diagram in this file, including hidden layers.
-    const diagramToSave = prepareDiagramDataForJsonExport(ensureDiagramLayersPersisted(targetTab.diagramData));
     const baseNodeMap = buildBaseNodeMap(diagramToSave);
 
-    const compactDecks: CompactDeckV2[] = presentationDecks.map((deck) => {
+    // Save & Close can run before a restored background tab has ever been activated.
+    // Compact files store every slide relative to the saved base diagram.
+    const compactDecks: CompactDeckV2[] = presentationDecks.map((source) => {
+      const deck = migratePresentationDeckToMaster(source, diagramToSave);
       const rawSlides: CompactSlideV2[] = deck.slides.map((slide, index) => {
         const compactRefs: CompactSlideV2["r"] = {};
         const compactOps: CompactOperation[] = [];

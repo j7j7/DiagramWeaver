@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import type { DiagramData, DiagramNodeData, DiagramZoneData, DiagramGroupData, DiagramConnectionData } from "@/lib/types";
 import { generateConnectionId } from "@/lib/connection-order-utils";
+import { assertSubDiagramDepthWithinLimit } from "@/lib/import-json-limits";
 import { ItemTypes } from "./draggable-item";
 import { generateGroupId, generateSequentialId } from "@/lib/id-generator";
 import themeManager, { DEFAULT_THEMES } from "@/lib/theme-manager";
@@ -75,6 +76,7 @@ import {
 // Zones removed - no zone layout
 
 interface UseCanvasOperationsOptions {
+  subDiagramDepth?: number;
   setDiagramData: React.Dispatch<React.SetStateAction<DiagramData>>;
   processedNodes: PositionedNode[];
   processedZones: PositionedGroup[];
@@ -86,6 +88,7 @@ interface UseCanvasOperationsOptions {
 }
 
 export function useCanvasOperations({
+  subDiagramDepth = 0,
   setDiagramData,
   processedNodes,
   processedZones,
@@ -100,15 +103,22 @@ export function useCanvasOperations({
   };
 
   const addNode = useCallback((item: any, position: { x: number; y: number }, _targetGroupId: string | null) => {
-    setDiagramData((prevData) => {
-      if (item?.type === USER_DEFINED_PALETTE_ITEM_TYPE && item.userDefinedObject) {
-        return instantiateUserDefinedObjectAt(
-          item.userDefinedObject as UserDefinedObject,
-          position,
-          prevData,
-        );
+    if (item?.type === USER_DEFINED_PALETTE_ITEM_TYPE && item.userDefinedObject) {
+      const object = item.userDefinedObject as UserDefinedObject;
+      try {
+        assertSubDiagramDepthWithinLimit(object.template, subDiagramDepth);
+      } catch {
+        toast({
+          variant: 'destructive',
+          title: 'Object not added',
+          description: 'Its sub-diagrams would exceed the nesting limit. Place it closer to the root diagram.',
+        });
+        return;
       }
-
+      setDiagramData((prev) => instantiateUserDefinedObjectAt(object, position, prev));
+      return;
+    }
+    setDiagramData((prevData) => {
       const newNodes = prevData.nodes ? [...prevData.nodes] : [];
       let newItemId: string;
 
@@ -500,7 +510,7 @@ export function useCanvasOperations({
       }
       return { ...prevData, nodes: outNodes };
     });
-  }, [setDiagramData, defaultTextLabelsEnabled, iconBackgroundEnabled]);
+  }, [setDiagramData, defaultTextLabelsEnabled, iconBackgroundEnabled, subDiagramDepth, toast]);
 
   const resizeNode = useCallback((nodeId: string, newWidth: number, newHeight: number, newX?: number, newY?: number) => {
     setDiagramData(prevData => {

@@ -937,6 +937,7 @@ export function DiagramEditorInner({
                     setTimelineBarEditorModal={setTimelineBarEditorModal}
                     setPyramidEditorModal={setPyramidEditorModal}
                     onSubDiagramDoubleClick={handleSubDiagramDoubleClick}
+                    subDiagramDepth={activeDiagramStack.length}
                     getHasLinkedSubDiagram={getHasLinkedSubDiagram}
                     onCreateSubDiagram={handleCreateSubDiagram}
                     onRemoveSubDiagramLink={handleRemoveSubDiagramLink}

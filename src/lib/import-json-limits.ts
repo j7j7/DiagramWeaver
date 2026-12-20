@@ -69,7 +69,17 @@ export function assertSubDiagramDepthWithinLimit(
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
 
-  const subs = (value as Record<string, unknown>).subDiagrams;
+  const { subDiagrams: subs, userDefinedObjects } = value as Record<string, unknown>;
+  // Reusable templates can carry their own child diagrams. Count those edges
+  // too, before recursive schema validation or insertion into a nested canvas.
+  if (userDefinedObjects && typeof userDefinedObjects === "object" && !Array.isArray(userDefinedObjects)) {
+    for (const [key, entry] of Object.entries(userDefinedObjects)) {
+      const template = entry?.template;
+      if (template?.subDiagrams) {
+        assertSubDiagramDepthWithinLimit({ subDiagrams: template.subDiagrams }, depth, `${path}.userDefinedObjects.${key}.template`);
+      }
+    }
+  }
   if (!subs || typeof subs !== "object" || Array.isArray(subs)) return;
 
   for (const [key, sub] of Object.entries(subs as Record<string, unknown>)) {

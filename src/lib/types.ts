@@ -1422,6 +1422,7 @@ export interface UserDefinedObjectTemplate {
   nodes: DiagramNodeData[];
   connections: DiagramConnectionData[];
   groupings?: DiagramGroupingData[];
+  subDiagrams?: Record<string, DiagramData>;
   width: number;
   height: number;
 }

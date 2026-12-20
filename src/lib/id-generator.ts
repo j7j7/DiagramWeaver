@@ -1,7 +1,7 @@
 import type { DiagramData } from '@/lib/types';
 
 /** All id strings that must not be reused (nodes, zones, groupings, connection ids). */
-export function collectOccupiedDiagramIds(data: DiagramData): Set<string> {
+export function collectOccupiedDiagramIds(data: DiagramData, extraOccupiedIds?: Iterable<string>): Set<string> {
   const occupied = new Set<string>();
   for (const n of data.nodes) occupied.add(n.id);
   for (const z of data.zones || []) occupied.add(z.id);
@@ -9,54 +9,68 @@ export function collectOccupiedDiagramIds(data: DiagramData): Set<string> {
   for (const c of data.connections || []) {
     if (c.id) occupied.add(c.id);
   }
+  if (extraOccupiedIds) {
+    for (const id of extraOccupiedIds) occupied.add(id);
+  }
   return occupied;
 }
 
-/**
- * Generates the next sequential ID for a given base type
- * @param baseId - The base ID (e.g., "generic.device.tablet")
- * @param existingData - Current diagram data to check for existing IDs
- * @param extraOccupiedIds - Additional ids that are already taken (e.g. other items created in the same paste batch)
- * @returns Sequential ID (e.g., "generic.device.tablet-1", "generic.device.tablet-2", etc.)
- */
+function normalizeBase(baseId: string): string {
+  return baseId.replace(/[^a-zA-Z0-9-]/g, '-').toLowerCase();
+}
+
+function nextFreeNumber(base: string, last: number, occupied: Set<string>): number {
+  let next = last + 1;
+  while (occupied.has(`${base}-${next}`)) next++;
+  return next;
+}
+
+// Higher legacy timestamp IDs block exact matches but don't set the starting number.
+const MAX_SEQUENCE_SEED = 999;
+
+/** Allocate IDs in insertion order, reserving each result for the rest of this batch. */
+export function createSequentialIdAllocator(
+  existingData: DiagramData,
+  extraOccupiedIds?: Iterable<string>,
+): (baseId: string) => string {
+  const occupied = collectOccupiedDiagramIds(existingData, extraOccupiedIds);
+  const lastByBase = new Map<string, number>();
+  for (const id of occupied) {
+    const suffix = /-(\d+)$/.exec(id);
+    if (!suffix) continue;
+    const number = Number(suffix[1]);
+    if (number < 1 || number > MAX_SEQUENCE_SEED) continue;
+    const base = id.slice(0, suffix.index);
+    if (number > (lastByBase.get(base) ?? 0)) lastByBase.set(base, number);
+  }
+
+  return (baseId) => {
+    const base = normalizeBase(baseId);
+    const number = nextFreeNumber(base, lastByBase.get(base) ?? 0, occupied);
+    lastByBase.set(base, number);
+    const id = `${base}-${number}`;
+    occupied.add(id);
+    return id;
+  };
+}
+
+/** A single insertion only needs to inspect ids matching its normalized base. */
 export function generateSequentialId(
   baseId: string,
   existingData: DiagramData,
   extraOccupiedIds?: Iterable<string>
 ): string {
-  // Normalize the base ID to be URL-safe
-  const normalizedBase = baseId.replace(/[^a-zA-Z0-9-]/g, '-').toLowerCase();
-
-  const occupied = collectOccupiedDiagramIds(existingData);
-  if (extraOccupiedIds) {
-    for (const id of extraOccupiedIds) occupied.add(id);
-  }
-
-  // Find the highest sequential number for this base type
-  // Ignore timestamp-based IDs (numbers > 999) and only look for sequential numbers (1-999)
-  let maxNumber = 0;
-  const pattern = new RegExp(`^${normalizedBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-(\\d+)$`);
-
+  const base = normalizeBase(baseId);
+  const occupied = collectOccupiedDiagramIds(existingData, extraOccupiedIds);
+  const pattern = new RegExp(`^${base}-(\\d+)$`);
+  let last = 0;
   for (const id of occupied) {
-    const match = id.match(pattern);
-    if (match) {
-      const number = parseInt(match[1], 10);
-      // Only consider sequential numbers (1-999), ignore timestamp-based IDs
-      if (number <= 999 && number > maxNumber) {
-        maxNumber = number;
-      }
-    }
+    const match = pattern.exec(id);
+    if (!match) continue;
+    const number = Number(match[1]);
+    if (number > last && number <= MAX_SEQUENCE_SEED) last = number;
   }
-
-  let candidate = `${normalizedBase}-${maxNumber + 1}`;
-  let safety = 0;
-  // Any exact id collision (e.g. non-sequential custom ids) still gets a free slot
-  while (occupied.has(candidate) && safety < 10_000) {
-    maxNumber += 1;
-    candidate = `${normalizedBase}-${maxNumber + 1}`;
-    safety += 1;
-  }
-  return candidate;
+  return `${base}-${nextFreeNumber(base, last, occupied)}`;
 }
 
 /**

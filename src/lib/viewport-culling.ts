@@ -505,29 +505,16 @@ export function computeViewportRenderCull({
   screenMarginPx = VIEWPORT_CULL_SCREEN_MARGIN_PX,
   enabled = true,
 }: ViewportRenderCullInput): ViewportRenderCullResult {
-  const allItemIds = [...Object.keys(nodesById), ...Object.keys(zonesById)];
-  const totalItems = allItemIds.length;
-  const allConnectionIndices = new Set(connections.map((_, i) => i));
-
-  if (
-    !enabled ||
-    viewportWidth <= 0 ||
-    viewportHeight <= 0 ||
-    !shouldActivateViewportRenderCull(totalItems, connections.length)
-  ) {
-    return {
-      enabled: false,
-      visibleItemIds: new Set(allItemIds),
-      visibleConnectionIndices: allConnectionIndices,
-    };
-  }
-
-  const view = viewportBoundsFromHost(transform, viewportWidth, viewportHeight);
+  const nodeIds = Object.keys(nodesById);
+  const zoneIds = Object.keys(zonesById);
+  const view = enabled && shouldActivateViewportRenderCull(nodeIds.length + zoneIds.length, connections.length)
+    ? viewportBoundsFromHost(transform, viewportWidth, viewportHeight)
+    : null;
   if (!view) {
     return {
       enabled: false,
-      visibleItemIds: new Set(allItemIds),
-      visibleConnectionIndices: allConnectionIndices,
+      visibleItemIds: new Set([...nodeIds, ...zoneIds]),
+      visibleConnectionIndices: new Set(connections.keys()),
     };
   }
 
@@ -539,13 +526,13 @@ export function computeViewportRenderCull({
   );
   const visibleItemIds = new Set<string>();
 
-  for (const id of Object.keys(nodesById)) {
+  for (const id of nodeIds) {
     const node = nodesById[id];
     if (node.x !== undefined && node.y !== undefined && isNodeInViewport(node, view, itemMargin)) {
       visibleItemIds.add(id);
     }
   }
-  for (const id of Object.keys(zonesById)) {
+  for (const id of zoneIds) {
     const zone = zonesById[id];
     if (isZoneInViewport(zone, view, itemMargin)) {
       visibleItemIds.add(id);

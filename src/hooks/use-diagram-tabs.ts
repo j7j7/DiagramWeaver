@@ -40,6 +40,8 @@ export interface TabState {
   userDefinedObjectEdit?: {
     objectId: string;
     returnTabId: string;
+    sourceCreatedAt?: number;
+    sourceUpdatedAt?: number;
   };
 }
 

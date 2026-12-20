@@ -15,11 +15,13 @@ import {
   snapToGrid,
   type PositionedNode,
 } from '@/components/editor/canvas-constants';
-import { collectOccupiedDiagramIds, generateGroupId, generateSequentialId } from '@/lib/id-generator';
+import { createSequentialIdAllocator } from '@/lib/id-generator';
 import { generateConnectionId } from '@/lib/connection-order-utils';
 import { isConnectorLineNodeType } from '@/lib/utils';
 import { getJSONSafe, setItemImmediate } from '@/lib/local-storage-debounce';
 import { deepEqual } from '@/lib/json-diff';
+import { safeClone } from '@/lib/diagram-editor/editor-support';
+import { assertSubDiagramDepthWithinLimit, IMPORT_MAX_SUB_DIAGRAM_DEPTH } from '@/lib/import-json-limits';
 
 export const USER_DEFINED_OBJECTS_STORAGE_KEY = 'dw:userDefinedObjects';
 export const USER_DEFINED_PALETTE_ITEM_TYPE = 'user-defined-object';
@@ -70,18 +72,30 @@ export function listUserDefinedObjectsForPalette(
   return objects.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Drop embedded definition from diagram JSON (canvas node instances are unchanged). */
+/** Only copy branches that contain a matching definition. Keep placed nodes intact. */
 export function removeUserDefinedObjectFromDiagram(
   diagram: DiagramData,
   objectId: string,
+  createdAt?: number,
 ): DiagramData {
-  if (!diagram.userDefinedObjects?.[objectId]) return diagram;
-  const next = { ...diagram.userDefinedObjects };
-  delete next[objectId];
-  return {
-    ...diagram,
-    userDefinedObjects: Object.keys(next).length > 0 ? next : undefined,
-  };
+  const embedded = diagram.userDefinedObjects?.[objectId];
+  let result = diagram;
+  if (embedded && (createdAt === undefined || embedded.createdAt === createdAt)) {
+    const next = { ...diagram.userDefinedObjects };
+    delete next[objectId];
+    result = { ...diagram, userDefinedObjects: Object.keys(next).length ? next : undefined };
+  }
+  if (diagram.subDiagrams) {
+    let children = diagram.subDiagrams;
+    for (const [key, child] of Object.entries(diagram.subDiagrams)) {
+      const updated = removeUserDefinedObjectFromDiagram(child, objectId, createdAt);
+      if (updated === child) continue;
+      if (children === diagram.subDiagrams) children = { ...children };
+      children[key] = updated;
+    }
+    if (children !== diagram.subDiagrams) result = { ...result, subDiagrams: children };
+  }
+  return result;
 }
 
 export function mergeLibraryWithDiagramObjects(
@@ -315,9 +329,55 @@ function normalizeTemplateToOrigin(template: UserDefinedObjectTemplate): UserDef
   return { ...template, nodes, connections, width, height };
 }
 
+/** Capture just the group's links, including legacy children stored at the document root. */
+function snapshotLinkedDiagrams(
+  nodes: DiagramNodeData[],
+  diagram: DiagramData,
+  root: DiagramData,
+  ancestors = new Set<DiagramData>(),
+): DiagramData['subDiagrams'] {
+  const links = new Map<string, DiagramData>();
+  for (const node of nodes) {
+    const key = node.subDiagramId;
+    if (!key || links.has(key)) continue;
+    const source = diagram.subDiagrams && Object.hasOwn(diagram.subDiagrams, key)
+      ? diagram.subDiagrams : root.subDiagrams;
+    if (!source || !Object.hasOwn(source, key)) continue;
+    const child = source[key];
+    if (ancestors.has(child) || ancestors.size >= IMPORT_MAX_SUB_DIAGRAM_DEPTH) {
+      throw new Error('A linked sub-diagram contains a loop or exceeds the nesting limit.');
+    }
+    ancestors.add(child);
+    const subDiagrams = snapshotLinkedDiagrams(child.nodes, child, root, ancestors);
+    ancestors.delete(child);
+    links.set(key, { ...child, subDiagrams });
+  }
+  return links.size ? Object.fromEntries(links) : undefined;
+}
+
+/** Each placement owns a private copy. A missing legacy target must never bind to a destination link. */
+function copyTemplateLinks(nodes: DiagramNodeData[], template: UserDefinedObjectTemplate, remap: boolean) {
+  const children = safeClone(template.subDiagrams);
+  function relink(items: DiagramNodeData[], sources?: DiagramData['subDiagrams']): DiagramData['subDiagrams'] {
+    const keys = new Map<string, string>();
+    const copies = Object.entries(sources ?? {}).map(([key, child]) => {
+      const target = remap ? `sub-${crypto.getRandomValues(new Uint32Array(4)).join('-')}` : key;
+      keys.set(key, target);
+      child.subDiagrams = relink(child.nodes, child.subDiagrams);
+      return [target, child] as const;
+    });
+    for (const node of items) {
+      if (node.subDiagramId) node.subDiagramId = keys.get(node.subDiagramId);
+    }
+    return copies.length ? Object.fromEntries(copies) : undefined;
+  }
+  return relink(nodes, children);
+}
+
 export function extractTemplateFromGroup(
   group: DiagramGroupingData,
   diagram: DiagramData,
+  root = diagram,
 ): UserDefinedObjectTemplate {
   const memberSet = new Set(group.memberIds);
   const nodes = diagram.nodes
@@ -340,10 +400,12 @@ export function extractTemplateFromGroup(
     nodes,
     connections,
     groupings: groupings.length > 0 ? groupings : undefined,
+    subDiagrams: safeClone(snapshotLinkedDiagrams(nodes, diagram, root)),
     width: bounds?.width ?? 80,
     height: bounds?.height ?? 80,
   };
 
+  assertSubDiagramDepthWithinLimit(raw);
   return normalizeTemplateToOrigin(raw);
 }
 
@@ -407,8 +469,9 @@ export function createUserDefinedObjectFromGroup(
   name: string,
   group: DiagramGroupingData,
   diagram: DiagramData,
+  root = diagram,
 ): UserDefinedObject {
-  const template = extractTemplateFromGroup(group, diagram);
+  const template = extractTemplateFromGroup(group, diagram, root);
   const now = Date.now();
   // Objects travel between diagrams and libraries, so a per-diagram counter cannot identify them.
   const id = `user-defined-object-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
@@ -424,6 +487,9 @@ export function createUserDefinedObjectFromGroup(
 
 function remapNodeInternalIds(node: DiagramNodeData, idMap: Map<string, string>): DiagramNodeData {
   const next = { ...node };
+  if (next.mindmapRootId && idMap.has(next.mindmapRootId)) {
+    next.mindmapRootId = idMap.get(next.mindmapRootId);
+  }
   if (next.mindmapParentId && idMap.has(next.mindmapParentId)) {
     next.mindmapParentId = idMap.get(next.mindmapParentId);
   }
@@ -438,16 +504,26 @@ export function instantiateUserDefinedObjectAt(
   position: { x: number; y: number },
   diagram: DiagramData,
 ): DiagramData {
+  const existing = diagram.userDefinedObjects?.[object.id];
+  if (existing && existing.createdAt !== object.createdAt) {
+    // Two older files can use the same sequential ID. Reuse this object's
+    // local alias across drops without changing the source library entry.
+    const base = `${object.id}-${object.createdAt}`;
+    let id = base;
+    let suffix = 1;
+    while (diagram.userDefinedObjects?.[id] && diagram.userDefinedObjects[id].createdAt !== object.createdAt) {
+      id = `${base}-${suffix++}`;
+    }
+    object = { ...object, id };
+  }
   const template = object.template;
   const dropX = snapToGrid(position.x);
   const dropY = snapToGrid(position.y);
-  const occupied = collectOccupiedDiagramIds(diagram);
+  const allocateId = createSequentialIdAllocator(diagram);
   const idMap = new Map<string, string>();
 
   for (const node of template.nodes) {
-    const newId = generateSequentialId(node.type, diagram, idMap.values());
-    idMap.set(node.id, newId);
-    occupied.add(newId);
+    idMap.set(node.id, allocateId(node.type));
   }
 
   const newNodes: DiagramNodeData[] = template.nodes.map((node) => {
@@ -481,15 +557,16 @@ export function instantiateUserDefinedObjectAt(
     to: idMap.get(conn.to) ?? conn.to,
   }));
 
-  let newGroupings = [...(diagram.groupings || [])];
+  const newGroupings = [...(diagram.groupings || [])];
 
   if (template.groupings?.length) {
+    const nodesById = new Map(newNodes.map((node) => [node.id, node]));
     for (const grouping of template.groupings) {
       const mappedMembers = grouping.memberIds
         .map((id) => idMap.get(id))
         .filter((id): id is string => Boolean(id));
       if (mappedMembers.length < 2) continue;
-      const newGroupId = generateGroupId('group', diagram, newGroupings.map((g) => g.id));
+      const newGroupId = allocateId('group');
       const newGrouping: DiagramGroupingData = {
         id: newGroupId,
         type: 'grouping',
@@ -498,12 +575,12 @@ export function instantiateUserDefinedObjectAt(
       };
       newGroupings.push(newGrouping);
       for (const memberId of mappedMembers) {
-        const idx = newNodes.findIndex((n) => n.id === memberId);
-        if (idx >= 0) newNodes[idx] = { ...newNodes[idx], groupId: newGroupId };
+        const member = nodesById.get(memberId);
+        if (member) member.groupId = newGroupId;
       }
     }
   } else if (newNodes.length >= 2) {
-    const newGroupId = generateGroupId('group', diagram, newGroupings.map((g) => g.id));
+    const newGroupId = allocateId('group');
     const memberIds = newNodes.map((n) => n.id);
     newGroupings.push({
       id: newGroupId,
@@ -511,11 +588,10 @@ export function instantiateUserDefinedObjectAt(
       memberIds,
       label: object.name,
     });
-    for (let i = 0; i < newNodes.length; i++) {
-      newNodes[i] = { ...newNodes[i], groupId: newGroupId };
-    }
+    for (const node of newNodes) node.groupId = newGroupId;
   }
 
+  const subDiagrams = copyTemplateLinks(newNodes, template, true);
   const embedded = { ...(diagram.userDefinedObjects ?? {}), [object.id]: object };
 
   return {
@@ -523,6 +599,7 @@ export function instantiateUserDefinedObjectAt(
     nodes: [...diagram.nodes, ...newNodes],
     connections: [...(diagram.connections || []), ...newConnections],
     groupings: newGroupings,
+    ...(subDiagrams && { subDiagrams: { ...diagram.subDiagrams, ...subDiagrams } }),
     userDefinedObjects: embedded,
   };
 }
@@ -548,6 +625,7 @@ export function buildEditDiagramFromUserDefinedObject(object: UserDefinedObject)
   return {
     nodes,
     connections: (template.connections || []).map((c) => deepCloneConnection(c)),
+    subDiagrams: copyTemplateLinks(nodes, template, false),
     groupings,
     canvasBackgroundColor: '#ffffff',
   };
