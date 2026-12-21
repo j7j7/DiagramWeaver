@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import JSZip from "jszip";
+import JSZip from "@/vendor/powerpoint/jszip";
 import { getDefaultLayersConfig } from "@/lib/layers-utils";
 import { PALETTE } from "./helpers/palette-items";
 

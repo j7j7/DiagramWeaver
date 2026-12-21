@@ -15,7 +15,7 @@ Both modes export static slides. Playback, transitions and editor interactions r
 
 ## Implementation and alternatives
 
-[PptxGenJS](https://github.com/gitbrent/PptxGenJS) runs in the browser and supports [native shapes](https://gitbrent.github.io/PptxGenJS/docs/api-shapes/) and [embedded images](https://gitbrent.github.io/PptxGenJS/docs/api-images/). The editor loads it when PowerPoint export starts. A separate viewer renders the visible layers, with culling disabled. The exporter builds the presentation locally without uploading the diagram to a conversion service.
+[PptxGenJS](https://github.com/gitbrent/PptxGenJS) runs in the browser and supports [native shapes](https://gitbrent.github.io/PptxGenJS/docs/api-shapes/) and [embedded images](https://gitbrent.github.io/PptxGenJS/docs/api-images/). The editor loads [local copies of PptxGenJS and JSZip](../src/vendor/powerpoint/README.md) when PowerPoint export starts. Both libraries and their type declarations ship in the repository. A separate viewer renders the visible layers, with culling disabled. The exporter builds the presentation locally without uploading the diagram to a conversion service.
 
 The viewer combines SVG geometry, HTML labels, CSS filters and raster images. [Microsoft 365 supports SVG editing](https://support.microsoft.com/en-us/office/graphics-visuals/edit-svg-images-in-microsoft-365), which could be useful for standalone vector artwork. For composite icons, the current exporter embeds PNGs to keep custom colours, labels and effects together. Low, medium and high quality correspond to 1280 × 720, 2560 × 1440 and 5120 × 2880 for a full slide. High quality uses more memory. Editable mode also needs a separate capture for each complex item.
 

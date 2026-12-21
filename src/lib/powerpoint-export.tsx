@@ -1,6 +1,6 @@
 "use client";
 
-import PptxGenJS from "pptxgenjs";
+import PptxGenJS from "@/vendor/powerpoint/pptxgenjs";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { DiagramEditorExportOptions } from "@/components/editor/diagram-editor-inner-props";

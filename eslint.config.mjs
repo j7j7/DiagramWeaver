@@ -8,6 +8,7 @@ import coreWebVitals from "eslint-config-next/core-web-vitals";
  */
 export default [
   ...coreWebVitals,
+  { ignores: ["src/vendor/powerpoint/**"] },
   {
     rules: {
       "react-hooks/set-state-in-effect": "off",
