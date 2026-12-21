@@ -279,3 +279,62 @@ test("a shadowed shape retains the soft falloff below its picture", async ({ pag
   expect(near).toBeGreaterThan(8);
   expect(edge).toBeLessThan(4);
 });
+
+for (const mode of ["Match appearance", "Editable items"]) {
+  test(`PowerPoint preserves segmented rectangle label alignment in ${mode}`, async ({ page }) => {
+    await openDiagram(page, {
+      canvasBackgroundColor: "#ffffff",
+      nodes: [{
+        id: "bar", ...PALETTE.segmentedRectangle, x: 100, y: 100, width: 600, height: 150,
+        sizeMode: "custom", borderStyle: "none", textColor: "#000000", fontSize: 18,
+        textJustify: "center", textVerticalPosition: "middle",
+        segmentedRectangleSections: ["top", "middle", "bottom"].map((align) => ({
+          id: align, fillStyle: "solid", fill: "#66dddd", label: "Section\nOne",
+          richLabel: [{ text: "Section" }, { text: "\n" }, { text: "One" }],
+          labelVerticalAlign: align,
+        })),
+      }],
+      connections: [],
+    });
+    const dialog = await openExport(page);
+    await dialog.getByRole("radio", { name: mode }).click();
+    await dialog.getByRole("radio", { name: /Low \(1x\)/ }).click();
+    const deck = await downloadDeck(page);
+    const pictures = deck.file(/^ppt\/media\/.*\.png$/);
+    expect(pictures).toHaveLength(1);
+
+    // Measure the ink in the actual embedded picture, relative to the coloured band.
+    const centres = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + base64;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      const { data, width, height } = ctx.getImageData(0, 0, image.width, image.height);
+      const ink = Array.from({ length: 3 }, () => ({ top: height, bottom: -1 }));
+      let top = height, bottom = -1;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          if (data[i + 3] < 200 || data[i] > 130) continue;
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+          if (data[i + 1] > 60) continue;
+          const section = ink[Math.floor(x * 3 / width)];
+          section.top = Math.min(section.top, y);
+          section.bottom = Math.max(section.bottom, y);
+        }
+      }
+      return ink.map((box) => {
+        if (box.bottom < box.top) throw new Error("Missing segment label");
+        return ((box.top + box.bottom) / 2 - top) / (bottom - top);
+      });
+    }, await pictures[0].async("base64"));
+    expect(centres[0]).toBeLessThan(0.25);
+    expect(centres[1]).toBeCloseTo(0.5, 1);
+    expect(centres[2]).toBeGreaterThan(0.75);
+  });
+}

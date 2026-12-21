@@ -159,11 +159,16 @@ type ExportStyleSyncOptions = {
   preserveDiagramTransform?: boolean;
 };
 
-// The injected blur has no live counterpart. Including it offsets sibling
-// indices and overwrites the captured background during the last style sync.
+// Font definitions and blurred backdrops are prepended only to the clone.
+// Skip them before pairing siblings so the real children keep their layout.
 function exportSourceChildren(clone: Element) {
   const children = Array.from(clone.children);
-  if (children[0]?.hasAttribute('data-frosted-export-blurred-underlay')) children.shift();
+  while (
+    children[0]?.hasAttribute('data-export-font-defs') ||
+    children[0]?.hasAttribute('data-frosted-export-blurred-underlay')
+  ) {
+    children.shift();
+  }
   return children;
 }
 
@@ -180,9 +185,6 @@ function applyExactExportStylesFromSource(
 ): void {
   const styleProps = getStyleProperties(options);
   const syncPair = (source: Element, clone: Element, isRoot: boolean) => {
-    if (clone.hasAttribute('data-export-font-defs')) {
-      return;
-    }
     if ('style' in clone && clone.style instanceof CSSStyleDeclaration) {
       const sourceStyle = getComputedStyle(source);
       const targetStyle = clone.style;
@@ -227,9 +229,6 @@ function applyExactExportStylesFromSource(
  */
 function syncExportTextWidthsFromSource(sourceRoot: Element, clonedRoot: Element): void {
   const syncPair = (source: Element, clone: Element) => {
-    if (clone.hasAttribute('data-export-font-defs')) {
-      return;
-    }
     if (source instanceof HTMLElement && clone instanceof HTMLElement) {
       const sourceWidth = source.offsetWidth;
       const cloneWidth = clone.offsetWidth;
