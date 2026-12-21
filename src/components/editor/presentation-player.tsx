@@ -47,6 +47,8 @@ interface PresentationPlayerProps {
   slides: Slide[];
   slideDiagrams?: DiagramData[];
   currentIndex: number;
+  /** Preserve original %slide% and %slides% when playing an exported range. */
+  sourceNumbering?: { indices: number[]; count: number };
   onOpenChange: (open: boolean) => void;
   onIndexChange: (index: number) => void;
   onApplyZoomToCurrentSlide?: (zoomLevel: number) => void;
@@ -60,6 +62,7 @@ export function PresentationPlayer({
   slides,
   slideDiagrams,
   currentIndex,
+  sourceNumbering,
   onOpenChange,
   onIndexChange,
   onApplyZoomToCurrentSlide,
@@ -78,8 +81,8 @@ export function PresentationPlayer({
   const totalSlides = slides.length;
   const safeIndex = Math.min(Math.max(currentIndex, 0), Math.max(totalSlides - 1, 0));
   const globalVariableContext = React.useMemo(
-    () => buildPresentationGlobalVariableContext(safeIndex, totalSlides),
-    [safeIndex, totalSlides],
+    () => buildPresentationGlobalVariableContext(sourceNumbering?.indices[safeIndex] ?? safeIndex, sourceNumbering?.count ?? totalSlides),
+    [safeIndex, totalSlides, sourceNumbering],
   );
   const currentSlide = slides[safeIndex] ?? null;
   const currentSlideDiagram = slideDiagrams?.[safeIndex] ?? null;

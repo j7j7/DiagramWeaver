@@ -196,6 +196,8 @@ See the [Mermaid examples](public/examples/) and [parser and layout guide](docs/
 
 ### Export & Persistence
 
+- **File → Export HTML…** saves the current diagram or selected slides in one HTML file. Open it in a browser with JavaScript enabled. Use the arrow keys to step through slides, or choose **More playback options → Auto-play**. The file includes the presentation player, slide data, styles and animations.
+- **Icon access** is automatic. The export writes absolute catalog URLs using the installation that created the file. External custom images keep their original URLs. Recipients need network access to those hosts, including any required VPN. Export from a shared installation when sharing files with others. An export from localhost links back to localhost.
 - **Export PNG/GIF**: Viewport export via html-to-image; GIF supports animated connection lines (duration, FPS, background). PNG/GIF hide selection chrome and freeze connection animation markers as static shapes for clean captures
 - **Save/Load**: JSON file save and load (JSON + .mmd/.mermaid). **File → Load** opens the file in a **new tab** (does not overwrite the current tab); same for File → Examples
 - **Copy Viewer URL**: Shareable URL for read-only viewer
@@ -363,6 +365,7 @@ DiagramWeaver is designed with accessibility in mind and follows WCAG 2.1 Level 
 
 - `npm run dev` – Start dev server (port 9003)
 - `npm run build` – Static export to **`out/`** (suitable for GitHub Pages, S3, nginx, etc.)
+- `npm run build:html-player` regenerates the standalone player after changes to playback code or styles during development. Both `npm run dev` and `npm run build` run it automatically. Deploy `dw-html-player.json` alongside the editor and keep the `resources/` directory available to viewers.
 - `npm run start` – Serve **`out/`** locally on port 9003 (same as `serve:static`)
 - `npm run lint` – Run ESLint
 - `npm run typecheck` – TypeScript type check

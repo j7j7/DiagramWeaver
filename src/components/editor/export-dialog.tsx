@@ -77,7 +77,7 @@ export function ExportDialog({
   const [singleSlide, setSingleSlide] = useState(1);
 
   const showSlideScope =
-    (format === 'pptx' || (format === 'png' && !selectionOnly)) &&
+    (format === 'pptx' || format === 'html' || (format === 'png' && !selectionOnly)) &&
     presentationSlides !== null &&
     presentationSlides.totalSlides >= 2;
 
@@ -188,11 +188,13 @@ export function ExportDialog({
         <DialogHeader>
           <DialogTitle>Export {format === 'pptx' ? 'PowerPoint' : format.toUpperCase()}</DialogTitle>
           <DialogDescription>
-            {format === 'pptx'
-              ? 'Create a widescreen .pptx file. Animations and transitions are omitted.'
-              : showSlideScope
-                ? `Export slide(s) as PNG. Files are named ${sanitizeExportBasename(presentationSlides?.tabName ?? 'diagram')}-1.png, …`
-                : `Export the current viewport as a ${format.toUpperCase()} image`}
+            {format === 'html'
+              ? 'Save one animated HTML file. Icons link automatically to this installation. Viewers need access to the image hosts.'
+              : format === 'pptx'
+                ? 'Create a widescreen .pptx file. Animations and transitions are omitted.'
+                : showSlideScope
+                  ? `Export slide(s) as PNG. Files are named ${sanitizeExportBasename(presentationSlides?.tabName ?? 'diagram')}-1.png, …`
+                  : `Export the current viewport as a ${format.toUpperCase()} image`}
           </DialogDescription>
         </DialogHeader>
         <fieldset disabled={isExporting} className="min-w-0 space-y-5 py-2">
@@ -210,6 +212,10 @@ export function ExportDialog({
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="pptx" id="fmt-pptx" />
                 <Label htmlFor="fmt-pptx" className="font-normal cursor-pointer">PowerPoint (.pptx)</Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="html" id="fmt-html" />
+                <Label htmlFor="fmt-html" className="font-normal cursor-pointer">HTML (.html)</Label>
               </div>
             </RadioGroup>
           </div>
@@ -337,7 +343,7 @@ export function ExportDialog({
               </Label>
             </div>
           )}
-          <div className="space-y-3" hidden={format === 'pptx'}>
+          <div className="space-y-3" hidden={format === 'pptx' || format === 'html'}>
             <Label>Background</Label>
             <RadioGroup value={backgroundColor} onValueChange={(value) => setBackgroundColor(value as 'transparent' | 'white' | 'dark')}>
               <div className="flex items-center space-x-2">
@@ -354,7 +360,7 @@ export function ExportDialog({
               </div>
             </RadioGroup>
           </div>
-          <div className="space-y-3">
+          <div className="space-y-3" hidden={format === 'html'}>
             <Label>Quality</Label>
             <RadioGroup value={quality} onValueChange={(value) => setQuality(value as 'low' | 'medium' | 'high')}>
               <div className="flex items-center space-x-2">

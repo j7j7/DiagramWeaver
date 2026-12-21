@@ -120,3 +120,6 @@ storybook-static/
 
 # Local development
 *.local
+
+# Generated standalone presentation runtime
+/public/dw-html-player.json

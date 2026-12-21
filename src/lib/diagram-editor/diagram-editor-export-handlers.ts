@@ -35,6 +35,7 @@ export interface DiagramExportHandlers {
   handleExportPngSelection: () => Promise<void>;
   handleExportGif: () => Promise<void>;
   handleExportPptx: () => void;
+  handleExportHtml: () => void;
   handleExport: (options: DiagramEditorExportOptions) => Promise<void>;
 }
 
@@ -106,6 +107,11 @@ export function createDiagramExportHandlers({
     setExportDialogOpen(true);
   };
 
+  const handleExportHtml = () => {
+    setExportDialogFormat("html");
+    setExportDialogOpen(true);
+  };
+
   // A slide may reveal layers hidden on the master. Apply all deltas before filtering.
   function visibleSlides(deck: PresentationDeck) {
     const resolved = resolvePresentationSlideDiagrams(
@@ -119,7 +125,8 @@ export function createDiagramExportHandlers({
   }
 
   const handleExport = async (options: DiagramEditorExportOptions) => {
-    if (options.format !== "pptx") setExportDialogOpen(false);
+    const html = options.format === "html";
+    if (options.format !== "pptx" && !html) setExportDialogOpen(false);
     if (!editorRef.current) return;
 
     if (options.format === "gif") {
@@ -151,27 +158,33 @@ export function createDiagramExportHandlers({
       return;
     }
 
-    if (options.format === "pptx") {
-      const name = basename + ".pptx";
+    if (options.format === "pptx" || html) {
+      const extension = "." + options.format;
+      const name = basename + extension;
+      const mime = html ? "text/html" : PPTX_MIME;
+      const formatName = html ? "HTML" : "PowerPoint";
       try {
         // Request the destination while the click still grants user activation.
         const file = await window.showSaveFilePicker?.({
           suggestedName: name,
           types: [{
-            description: "PowerPoint Presentation",
-            accept: { [PPTX_MIME]: [".pptx"] },
+            description: formatName + " Presentation",
+            accept: { [mime]: [extension] },
           }],
         });
-        const { exportPowerPoint } = await import("@/lib/powerpoint-export");
+        const exportSlides = html
+          ? (await import("@/lib/html-export")).exportHtml
+          : (await import("@/lib/powerpoint-export")).exportPowerPoint;
         const visible = deck && totalSlides
           ? visibleSlides(deck)
           : [projectVisibleDiagram(getDiagramAtStack(presentationDraftDiagram ?? tabDiagramData, activeDiagramStack))];
         const slides = (indices ?? visible.map((_, i) => i + 1)).map((n) => ({
           diagram: pruneConnectionsToVisibleNodes(visible[n - 1]),
           index: n - 1,
+          slide: deck?.slides[n - 1],
         }));
-        const content = await exportPowerPoint(slides, visible.length, basename, options);
-        const blob = new Blob([content], { type: PPTX_MIME });
+        const content = await exportSlides(slides, visible.length, basename, options);
+        const blob = new Blob([content], { type: mime });
         if (file) {
           const writable = await file.createWritable();
           await writable.write(blob);
@@ -182,11 +195,13 @@ export function createDiagramExportHandlers({
         toast({ title: "Exported", description: name + (file ? " saved." : " downloaded.") });
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
-        console.error("PowerPoint export failed", error);
+        console.error(formatName + " export failed", error);
         toast({
           variant: "destructive",
-          title: "PowerPoint export failed",
-          description: "Could not render or save the presentation. Try a lower quality or fewer slides.",
+          title: formatName + " export failed",
+          description: html
+            ? "Could not render or save the HTML file. Check the images and save location."
+            : "Could not render or save the presentation. Try a lower quality or fewer slides.",
         });
       }
       return;
@@ -286,6 +301,7 @@ export function createDiagramExportHandlers({
     handleExportPngSelection,
     handleExportGif,
     handleExportPptx,
+    handleExportHtml,
     handleExport,
   };
 }

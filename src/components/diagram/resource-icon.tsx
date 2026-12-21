@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Server, User } from "lucide-react";
-import { buildResourceIconPath } from "@/lib/resource-mapping";
+import { buildResourceIconPath, presentationIconKey } from "@/lib/resource-mapping";
 import { loadProviderCatalog, lookupResourceInCatalog } from "@/lib/resource-catalog";
 import { getLucideIcon, getLucideIconFromTypeSlug } from "@/lib/icon-resources";
 import { CustomIconImage } from "@/components/diagram/custom-icon-image";
@@ -706,11 +706,15 @@ function emojiGlyphStyle(sizeSpec: EmojiSizeSpec, extra?: React.CSSProperties): 
   };
 }
 
+/** Standalone presentations resolve catalog icons at export time, before leaving the app's origin. */
+export const PresentationIconUrls = React.createContext<ReadonlyMap<string, string> | null>(null);
+
 export function ResourceIcon({ type, imagePath, provider, category, file, iconType, iconName, emoji, iconColor, imageUrl, imageOptions, ...props }: ResourceIconProps) {
+  const presentationIcons = React.useContext(PresentationIconUrls);
   const [resourceFile, setResourceFile] = useState<string | null>(null);
 
-  // Catalog lookup must run on every render path — hooks stay before any conditional return.
   useEffect(() => {
+    if (presentationIcons) return;
     const ac = new AbortController();
     const { signal } = ac;
 
@@ -828,7 +832,7 @@ export function ResourceIcon({ type, imagePath, provider, category, file, iconTy
     }
 
     return () => ac.abort();
-  }, [type, provider, category, file, iconType, iconName, emoji]);
+  }, [type, provider, category, file, iconType, iconName, emoji, presentationIcons]);
 
   const iconPath = useMemo(() => {
     if (isTextBoxHeadingRuntimeType(type)) {
@@ -863,6 +867,10 @@ export function ResourceIcon({ type, imagePath, provider, category, file, iconTy
       return imagePath;
     }
     
+    if (presentationIcons) {
+      return presentationIcons.get(presentationIconKey({ type, provider, category, file })) ?? null;
+    }
+
     // If direct provider info is provided, use it
     if (provider && category && resourceFile) {
       return buildResourceIconPath(provider, category, resourceFile);
@@ -876,7 +884,7 @@ export function ResourceIcon({ type, imagePath, provider, category, file, iconTy
     }
     
     return null;
-  }, [type, resourceFile, imagePath, provider, category]);
+  }, [type, resourceFile, imagePath, provider, category, file, presentationIcons]);
 
   if (type === "generic.icon.custom") {
     return (

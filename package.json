@@ -1,10 +1,12 @@
 {
   "name": "nextn",
-  "version": "0.1.1213",
+  "version": "0.1.1214",
   "private": true,
   "scripts": {
-    "predev": "node scripts/bump-build.mjs",
-    "prebuild": "node scripts/bump-build.mjs",
+    "build:html-player": "node scripts/build-html-player.mjs",
+    "predev:test": "npm run build:html-player",
+    "predev": "node scripts/bump-build.mjs && npm run build:html-player",
+    "prebuild": "node scripts/bump-build.mjs && npm run build:html-player",
     "dev": "next dev --turbopack -H 0.0.0.0 -p 9003",
     "dev:test": "next dev --turbopack -H 0.0.0.0 -p 9004",
     "build": "next build",

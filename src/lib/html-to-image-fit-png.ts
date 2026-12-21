@@ -349,7 +349,7 @@ async function embedFontFaceRules(rules: string[], baseUrl: string, options: Opt
  * Inline same-origin `@font-face` blobs (from `next/font`) so foreignObject export uses
  * identical font metrics — including real bold weights for rich text.
  */
-async function buildExportFontEmbedCss(liveRoot: Element, options: Options): Promise<string> {
+export async function buildExportFontEmbedCss(liveRoot: Element, options: Options): Promise<string> {
   const families = collectExportFontFamilies(liveRoot);
   if (!usesNonSystemFont(families)) {
     return '';

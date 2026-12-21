@@ -1402,7 +1402,7 @@ export default function DiagramEditor() {
 
   const displayDiagramData = layerAnimation.animatingDiagramData ?? layers.filteredDiagramData ?? currentDiagramData;
 
-  const { handleExportPng, handleExportPngSelection, handleExportGif, handleExportPptx, handleExport } = createDiagramExportHandlers({
+  const { handleExportPng, handleExportPngSelection, handleExportGif, handleExportPptx, handleExportHtml, handleExport } = createDiagramExportHandlers({
     editorRef,
     toast: toast as DiagramEditorToastFn,
     setExportDialogOpen,
@@ -6002,6 +6002,7 @@ export default function DiagramEditor() {
         handleExportPngSelection={handleExportPngSelection}
         handleExportGif={handleExportGif}
         handleExportPptx={handleExportPptx}
+        handleExportHtml={handleExportHtml}
         handleMenuCopy={handleMenuCopy}
         handleMenuPaste={handleMenuPaste}
         canPaste={canPaste}

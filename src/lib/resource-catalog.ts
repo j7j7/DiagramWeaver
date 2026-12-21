@@ -43,11 +43,11 @@ function parseTypeParts(type: string): { provider: string; category: string; res
 }
 
 /** Load and cache a provider catalog JSON (`/resources/resource-{provider}.json`). */
-export function loadProviderCatalog(provider: string): Promise<ProviderCatalog | null> {
-  const key = provider.toLowerCase();
+export function loadProviderCatalog(provider: string, resources = "/resources/"): Promise<ProviderCatalog | null> {
+  const key = `${resources}resource-${provider.toLowerCase()}.json`;
   let pending = catalogLoadCache.get(key);
   if (!pending) {
-    pending = fetch(`/resources/resource-${key}.json`)
+    pending = fetch(key)
       .then((res) => (res.ok ? (res.json() as Promise<ProviderCatalog>) : null))
       .catch(() => null);
     catalogLoadCache.set(key, pending);
@@ -87,11 +87,11 @@ export function lookupResourceInCatalog(catalog: ProviderCatalog | null, type: s
 }
 
 /** Resolve provider / category / file for a catalog-backed node type. */
-export async function resolveResourceMetadataForType(type: string): Promise<ResourceMapping | null> {
+export async function resolveResourceMetadataForType(type: string, resources?: string): Promise<ResourceMapping | null> {
   if (!typeNeedsCatalogMetadata(type)) return null;
   const parsed = parseTypeParts(type);
   if (!parsed) return null;
-  const catalog = await loadProviderCatalog(parsed.provider);
+  const catalog = await loadProviderCatalog(parsed.provider, resources);
   return lookupResourceInCatalog(catalog, type);
 }
 

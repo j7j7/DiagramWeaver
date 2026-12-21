@@ -188,6 +188,7 @@ interface TopMenuBarProps {
   onExportPngSelection?: () => void;
   onExportGif?: () => void;
   onExportPptx?: () => void;
+  onExportHtml?: () => void;
   onToggleJsonPanel?: () => void;
   jsonPanelOpen?: boolean;
   onTogglePropertiesPanel?: () => void;
@@ -352,6 +353,7 @@ export function TopMenuBar({
   onExportPngSelection,
   onExportGif,
   onExportPptx,
+  onExportHtml,
   onToggleJsonPanel,
   jsonPanelOpen,
   onTogglePropertiesPanel,
@@ -616,7 +618,7 @@ export function TopMenuBar({
           <MainMenubarTrigger data-tutorial-id="file-menu" onPauseConnectionAnimations={onConnectionAnimationPauseFromMenu}>
             File
           </MainMenubarTrigger>
-          <MenubarContent>
+          <MenubarContent className="max-h-[var(--radix-menubar-content-available-height)] overflow-y-auto">
             <MenubarItem onClick={onNew}>
               <Plus className="mr-2 h-4 w-4" />
               New
@@ -681,7 +683,7 @@ export function TopMenuBar({
                 </MenubarItem>
               </>
             )}
-            {(onExportSvg || onExportPng || onExportGif || onExportPptx) && (
+            {(onExportSvg || onExportPng || onExportGif || onExportPptx || onExportHtml) && (
               <>
                 <MenubarSeparator />
                 {onExportSvg && (
@@ -706,6 +708,12 @@ export function TopMenuBar({
                   <MenubarItem onClick={onExportPptx}>
                     <MonitorDown className="mr-2 h-4 w-4" />
                     Export PowerPoint…
+                  </MenubarItem>
+                )}
+                {onExportHtml && (
+                  <MenubarItem onClick={onExportHtml}>
+                    <Code className="mr-2 h-4 w-4" />
+                    Export HTML…
                   </MenubarItem>
                 )}
                 {onExportGif && (

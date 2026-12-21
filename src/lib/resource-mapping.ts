@@ -4,6 +4,11 @@ export interface ResourceMapping {
   file: string;
 }
 
+/** The same type can have different explicit files in different slides or card slots. */
+export function presentationIconKey({ type, provider, category, file }: { type: string } & Partial<ResourceMapping>) {
+  return JSON.stringify([type, provider, category, file]);
+}
+
 export interface MappedImportItem {
   id: string;
   label: string;

@@ -22,7 +22,7 @@ export interface ConnectorLineFocusedVertex {
 
 /** Options passed from `ExportDialog` to `handleExport`. */
 export interface DiagramEditorExportOptions {
-  format: "png" | "gif" | "pptx";
+  format: "png" | "gif" | "pptx" | "html";
   pptxMode?: "picture" | "items";
   onSlideProgress?: (current: number, total: number) => void;
   backgroundColor: "transparent" | "white" | "dark";
