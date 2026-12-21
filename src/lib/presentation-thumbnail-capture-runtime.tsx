@@ -17,6 +17,32 @@ import { yieldToMainThread } from "@/lib/yield-to-main-thread";
 let containerEl: HTMLDivElement | null = null;
 let reactRoot: Root | null = null;
 
+/** Shared read-only renderer. Each capture workflow owns its own React root. */
+export function CaptureViewer({
+  diagram, theme, ...viewerProps
+}: {
+  diagram: DiagramData;
+  theme: "light" | "dark";
+} & Pick<React.ComponentProps<typeof ViewerCanvas>, "globalVariableContext" | "transform" | "connectionsBehindNodesEnabled">) {
+  return (
+    <StaticResolvedThemeProvider resolvedTheme={theme}>
+      <DndProvider backend={HTML5Backend}>
+        <ViewerCanvas
+          {...viewerProps}
+          diagramData={diagram}
+          showDotGrid={false}
+          showRulers={false}
+          metadataPopupsEnabled={false}
+          animationConnectionsEnabled
+          exportAnimationTimeSeconds={0}
+          skipInitialFitToView
+          viewportCullingEnabled={false}
+        />
+      </DndProvider>
+    </StaticResolvedThemeProvider>
+  );
+}
+
 function ThumbnailCaptureShell({
   diagram,
   theme,
@@ -63,20 +89,7 @@ function ThumbnailCaptureShell({
           backgroundColor: thumbBg === "dark" ? "#0f172a" : "#ffffff",
         }}
       >
-        <StaticResolvedThemeProvider resolvedTheme={theme}>
-          <DndProvider backend={HTML5Backend}>
-            <ViewerCanvas
-              diagramData={diagram}
-              showDotGrid={false}
-              showRulers={false}
-              metadataPopupsEnabled={false}
-              animationConnectionsEnabled
-              exportAnimationTimeSeconds={0}
-              skipInitialFitToView
-              viewportCullingEnabled={false}
-            />
-          </DndProvider>
-        </StaticResolvedThemeProvider>
+        <CaptureViewer diagram={diagram} theme={theme} />
       </div>
     </div>
   );

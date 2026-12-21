@@ -1,6 +1,6 @@
 {
   "name": "nextn",
-  "version": "0.1.1210",
+  "version": "0.1.1211",
   "private": true,
   "scripts": {
     "predev": "node scripts/bump-build.mjs",
@@ -64,6 +64,7 @@
     "lucide-react": "^0.562.0",
     "next": "^16.1.6",
     "polygon-clipping": "^0.15.7",
+    "pptxgenjs": "4.0.1",
     "react": "^19.2.3",
     "react-day-picker": "^9.13.0",
     "react-dnd": "^16.0.1",
@@ -85,6 +86,7 @@
     "baseline-browser-mapping": "^2.10.0",
     "eslint": "^9.39.4",
     "eslint-config-next": "^16.1.6",
+    "jszip": "^3.10.1",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",

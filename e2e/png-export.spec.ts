@@ -75,7 +75,7 @@ async function exportSlides(
       } },
       requestAnimationFrame: { configurable: true, value: (fn: FrameRequestCallback) => fn(0) },
     });
-    await handlers.handleExport({ format: "png", backgroundColor: "white", pngSlideNumbers: numbers });
+    await handlers.handleExport({ format: "png", backgroundColor: "white", slideNumbers: numbers });
   } finally {
     globals.forEach((key, i) => {
       const descriptor = originals[i];

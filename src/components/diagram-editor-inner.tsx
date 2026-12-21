@@ -199,6 +199,7 @@ export function DiagramEditorInner({
   handleExportSvg,
   handleExportPngSelection,
   handleExportGif,
+  handleExportPptx,
   handleMenuCopy,
   handleMenuPaste,
   canPaste,
@@ -557,6 +558,7 @@ export function DiagramEditorInner({
                     onExportSvg={handleExportSvg}
                     onExportPngSelection={handleExportPngSelection}
                     onExportGif={handleExportGif}
+                    onExportPptx={handleExportPptx}
                     onToggleJsonPanel={toggleJsonPanel}
                     jsonPanelOpen={jsonPanelOpen}
                     onTogglePropertiesPanel={onTogglePropertiesPanel}

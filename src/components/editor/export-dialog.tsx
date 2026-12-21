@@ -8,10 +8,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import type { DiagramEditorExportOptions } from './diagram-editor-inner-props';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+
+type ExportFormat = DiagramEditorExportOptions['format'];
 
 export function sanitizeExportBasename(raw: string): string {
   const s = raw
@@ -33,21 +36,12 @@ export interface PresentationSlidesExportInfo {
 interface ExportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialFormat?: 'png' | 'gif';
-  /** When set and totalSlides ≥ 2, PNG export can target multiple numbered files (`{basename}-{n}.png`). */
+  initialFormat?: ExportFormat;
+  /** Show slide choices for PNG and PowerPoint when the deck has multiple slides. */
   presentationSlides?: PresentationSlidesExportInfo | null;
   /** When true, items are selected on the canvas; show a "selection only" option. */
   hasSelection?: boolean;
-  onExport: (options: {
-    format: 'png' | 'gif';
-    backgroundColor: 'transparent' | 'white' | 'dark';
-    quality: 'low' | 'medium' | 'high';
-    fps?: number;
-    durationSeconds?: number;
-    pngSlideNumbers?: number[];
-    exportBasename?: string;
-    selectionOnly?: boolean;
-  }) => Promise<void>;
+  onExport: (options: DiagramEditorExportOptions) => Promise<void>;
 }
 
 const DEFAULT_GIF_DURATION_SECONDS = 3;
@@ -58,7 +52,7 @@ const MIN_GIF_FPS = 1;
 const MAX_GIF_FPS = 30;
 const MAX_GIF_FRAMES = 300;
 
-type PngSlideScope = 'all' | 'range' | 'single' | 'current';
+type SlideScope = 'all' | 'range' | 'single' | 'current';
 
 export function ExportDialog({
   open,
@@ -68,23 +62,24 @@ export function ExportDialog({
   hasSelection = false,
   onExport,
 }: ExportDialogProps) {
-  const [format, setFormat] = useState<'png' | 'gif'>(initialFormat);
+  const [format, setFormat] = useState<ExportFormat>(initialFormat);
   const [backgroundColor, setBackgroundColor] = useState<'transparent' | 'white' | 'dark'>('white');
   const [quality, setQuality] = useState<'low' | 'medium' | 'high'>('medium');
   const [gifDurationSeconds, setGifDurationSeconds] = useState<number>(DEFAULT_GIF_DURATION_SECONDS);
   const [gifFps, setGifFps] = useState<number>(DEFAULT_GIF_FPS);
+  const [pptxMode, setPptxMode] = useState<'picture' | 'items'>('picture');
+  const [progress, setProgress] = useState('');
   const [isExporting, setIsExporting] = useState(false);
   const [selectionOnly, setSelectionOnly] = useState(false);
-  const [pngSlideScope, setPngSlideScope] = useState<PngSlideScope>('all');
-  const [pngRangeFrom, setPngRangeFrom] = useState(1);
-  const [pngRangeTo, setPngRangeTo] = useState(1);
-  const [pngSingleSlide, setPngSingleSlide] = useState(1);
+  const [slideScope, setSlideScope] = useState<SlideScope>('all');
+  const [rangeFrom, setRangeFrom] = useState(1);
+  const [rangeTo, setRangeTo] = useState(1);
+  const [singleSlide, setSingleSlide] = useState(1);
 
-  const multiPng =
-    format === 'png' &&
+  const showSlideScope =
+    (format === 'pptx' || (format === 'png' && !selectionOnly)) &&
     presentationSlides !== null &&
-    presentationSlides.totalSlides >= 2 &&
-    !selectionOnly;
+    presentationSlides.totalSlides >= 2;
 
   React.useEffect(() => {
     if (open) {
@@ -95,37 +90,37 @@ export function ExportDialog({
     }
   }, [open, initialFormat, hasSelection]);
 
+  const slideCount = presentationSlides?.totalSlides;
   React.useEffect(() => {
-    if (!open || !presentationSlides) return;
-    const n = presentationSlides.totalSlides;
-    setPngRangeFrom(1);
-    setPngRangeTo(n);
-    setPngSingleSlide(1);
-    setPngSlideScope('all');
-  }, [open, presentationSlides?.totalSlides, presentationSlides?.tabName]);
+    if (!open || !slideCount) return;
+    setRangeFrom(1);
+    setRangeTo(slideCount);
+    setSingleSlide(1);
+    setSlideScope('all');
+  }, [open, slideCount, presentationSlides?.tabName]);
 
   const gifFrameCount = Math.round(gifDurationSeconds * gifFps);
   const gifExceedsFrameLimit = gifFrameCount > MAX_GIF_FRAMES;
   const maxDurationAtCurrentFps = Math.max(MIN_GIF_DURATION_SECONDS, Math.floor(MAX_GIF_FRAMES / Math.max(MIN_GIF_FPS, gifFps)));
   const maxFpsAtCurrentDuration = Math.max(MIN_GIF_FPS, Math.floor(MAX_GIF_FRAMES / Math.max(MIN_GIF_DURATION_SECONDS, gifDurationSeconds)));
 
-  const pngSlideError = (() => {
-    if (!multiPng || !presentationSlides) return null;
+  const slideError = (() => {
+    if (!showSlideScope || !presentationSlides) return null;
     const max = presentationSlides.totalSlides;
-    if (pngSlideScope === 'single') {
-      if (!Number.isFinite(pngSingleSlide) || pngSingleSlide < 1 || pngSingleSlide > max) {
+    if (slideScope === 'single') {
+      if (!Number.isFinite(singleSlide) || singleSlide < 1 || singleSlide > max) {
         return `Slide must be between 1 and ${max}.`;
       }
     }
-    if (pngSlideScope === 'current') {
+    if (slideScope === 'current') {
       const cur = presentationSlides.activeSlideNumber;
       if (!Number.isFinite(cur) || cur < 1 || cur > max) {
         return `Current slide must be between 1 and ${max}.`;
       }
     }
-    if (pngSlideScope === 'range') {
-      const a = Math.round(pngRangeFrom);
-      const b = Math.round(pngRangeTo);
+    if (slideScope === 'range') {
+      const a = Math.round(rangeFrom);
+      const b = Math.round(rangeTo);
       if (!Number.isFinite(a) || !Number.isFinite(b)) return 'Enter valid slide numbers.';
       if (a < 1 || b < 1 || a > max || b > max) return `Slides must be between 1 and ${max}.`;
       if (a > b) return 'The first slide must be less than or equal to the last.';
@@ -137,32 +132,33 @@ export function ExportDialog({
     if (format === 'gif' && gifExceedsFrameLimit) {
       return;
     }
-    if (multiPng && pngSlideError) {
+    if (showSlideScope && slideError) {
       return;
     }
 
+    setProgress('');
     setIsExporting(true);
     try {
-      const basename = sanitizeExportBasename(presentationSlides?.tabName ?? 'diagram');
+      const basename = presentationSlides ? sanitizeExportBasename(presentationSlides.tabName) : undefined;
 
-      let pngSlideNumbers: number[] | undefined;
-      if (multiPng && presentationSlides) {
+      let slideNumbers: number[] | undefined;
+      if (showSlideScope && presentationSlides) {
         const max = presentationSlides.totalSlides;
-        if (pngSlideScope === 'all') {
-          pngSlideNumbers = Array.from({ length: max }, (_, i) => i + 1);
-        } else if (pngSlideScope === 'range') {
-          const a = Math.round(pngRangeFrom);
-          const b = Math.round(pngRangeTo);
+        if (slideScope === 'all') {
+          slideNumbers = Array.from({ length: max }, (_, i) => i + 1);
+        } else if (slideScope === 'range') {
+          const a = Math.round(rangeFrom);
+          const b = Math.round(rangeTo);
           const lo = Math.min(a, b);
           const hi = Math.max(a, b);
-          pngSlideNumbers = [];
+          slideNumbers = [];
           for (let i = lo; i <= hi; i++) {
-            pngSlideNumbers.push(i);
+            slideNumbers.push(i);
           }
-        } else if (pngSlideScope === 'current') {
-          pngSlideNumbers = [Math.round(presentationSlides.activeSlideNumber)];
+        } else if (slideScope === 'current') {
+          slideNumbers = [Math.round(presentationSlides.activeSlideNumber)];
         } else {
-          pngSlideNumbers = [Math.round(pngSingleSlide)];
+          slideNumbers = [Math.round(singleSlide)];
         }
       }
 
@@ -172,9 +168,11 @@ export function ExportDialog({
         quality,
         fps: format === 'gif' ? gifFps : undefined,
         durationSeconds: format === 'gif' ? gifDurationSeconds : undefined,
-        pngSlideNumbers,
+        slideNumbers,
         exportBasename: basename,
-        selectionOnly: hasSelection && selectionOnly ? true : undefined,
+        pptxMode: format === 'pptx' ? pptxMode : undefined,
+        onSlideProgress: (current, total) => setProgress(`Slide ${current} of ${total}…`),
+        selectionOnly: format === 'png' && hasSelection && selectionOnly ? true : undefined,
       });
       onOpenChange(false);
     } catch (error) {
@@ -185,20 +183,22 @@ export function ExportDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={isExporting ? undefined : onOpenChange}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Export {format.toUpperCase()}</DialogTitle>
+          <DialogTitle>Export {format === 'pptx' ? 'PowerPoint' : format.toUpperCase()}</DialogTitle>
           <DialogDescription>
-            {multiPng
-              ? `Export slide(s) as PNG. Files are named ${sanitizeExportBasename(presentationSlides?.tabName ?? 'diagram')}-1.png, …`
-              : `Export the current viewport as a ${format.toUpperCase()} image`}
+            {format === 'pptx'
+              ? 'Create a widescreen .pptx file. Animations and transitions are omitted.'
+              : showSlideScope
+                ? `Export slide(s) as PNG. Files are named ${sanitizeExportBasename(presentationSlides?.tabName ?? 'diagram')}-1.png, …`
+                : `Export the current viewport as a ${format.toUpperCase()} image`}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-6 py-4">
+        <fieldset disabled={isExporting} className="min-w-0 space-y-5 py-2">
           <div className="space-y-3">
             <Label>Format</Label>
-            <RadioGroup value={format} onValueChange={(value) => setFormat(value as 'png' | 'gif')}>
+            <RadioGroup value={format} onValueChange={(value) => setFormat(value as ExportFormat)}>
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="png" id="fmt-png" />
                 <Label htmlFor="fmt-png" className="font-normal cursor-pointer">PNG (static)</Label>
@@ -207,15 +207,39 @@ export function ExportDialog({
                 <RadioGroupItem value="gif" id="fmt-gif" />
                 <Label htmlFor="fmt-gif" className="font-normal cursor-pointer">GIF (animated)</Label>
               </div>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="pptx" id="fmt-pptx" />
+                <Label htmlFor="fmt-pptx" className="font-normal cursor-pointer">PowerPoint (.pptx)</Label>
+              </div>
             </RadioGroup>
           </div>
-          {multiPng && presentationSlides && (
+          {format === 'pptx' && (
+            <div className="space-y-3">
+              <Label>Slide content</Label>
+              <RadioGroup value={pptxMode} onValueChange={(v) => setPptxMode(v as typeof pptxMode)}>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="picture" id="pptx-picture" />
+                  <Label htmlFor="pptx-picture" className="font-normal cursor-pointer">Match appearance</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="items" id="pptx-items" />
+                  <Label htmlFor="pptx-items" className="font-normal cursor-pointer">Editable items</Label>
+                </div>
+              </RadioGroup>
+              <p className="text-xs text-muted-foreground">
+                {pptxMode === 'picture'
+                  ? 'Each slide is a single picture, preserving the diagram layout and styles.'
+                  : 'Edit plain text and basic shapes. Icons and gradients move as pictures. Frosted glass keeps its original backdrop. Connections stay fixed behind items.'}
+              </p>
+            </div>
+          )}
+          {showSlideScope && presentationSlides && (
             <div className="space-y-3 rounded-md border p-3">
-              <Label>Slides (PNG)</Label>
+              <Label>Slides ({format.toUpperCase()})</Label>
               <p className="text-xs text-muted-foreground">
                 Slides are numbered 1–{presentationSlides.totalSlides} in deck order (slide 1 is the main diagram).
               </p>
-              <RadioGroup value={pngSlideScope} onValueChange={(v) => setPngSlideScope(v as PngSlideScope)}>
+              <RadioGroup value={slideScope} onValueChange={(v) => setSlideScope(v as SlideScope)}>
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="all" id="png-all" />
                   <Label htmlFor="png-all" className="font-normal cursor-pointer">All slides</Label>
@@ -223,7 +247,7 @@ export function ExportDialog({
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                   <RadioGroupItem value="range" id="png-range" />
                   <Label htmlFor="png-range" className="font-normal cursor-pointer shrink-0">Range</Label>
-                  {pngSlideScope === 'range' && (
+                  {slideScope === 'range' && (
                     <>
                       <span className="inline-flex items-center gap-1.5">
                         <Label htmlFor="png-from" className="text-xs text-muted-foreground whitespace-nowrap">From</Label>
@@ -233,11 +257,11 @@ export function ExportDialog({
                           type="number"
                           min={1}
                           max={presentationSlides.totalSlides}
-                          value={pngRangeFrom}
+                          value={rangeFrom}
                           onChange={(e) => {
                             const v = Number(e.target.value);
                             if (Number.isNaN(v)) return;
-                            setPngRangeFrom(v);
+                            setRangeFrom(v);
                           }}
                         />
                       </span>
@@ -249,11 +273,11 @@ export function ExportDialog({
                           type="number"
                           min={1}
                           max={presentationSlides.totalSlides}
-                          value={pngRangeTo}
+                          value={rangeTo}
                           onChange={(e) => {
                             const v = Number(e.target.value);
                             if (Number.isNaN(v)) return;
-                            setPngRangeTo(v);
+                            setRangeTo(v);
                           }}
                         />
                       </span>
@@ -264,7 +288,7 @@ export function ExportDialog({
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                     <RadioGroupItem value="single" id="png-single" />
                     <Label htmlFor="png-single" className="font-normal cursor-pointer shrink-0">Single slide</Label>
-                    {pngSlideScope === 'single' && (
+                    {slideScope === 'single' && (
                       <span className="inline-flex items-center gap-1.5">
                         <Label htmlFor="png-one" className="text-xs text-muted-foreground whitespace-nowrap">#</Label>
                         <Input
@@ -273,11 +297,11 @@ export function ExportDialog({
                           type="number"
                           min={1}
                           max={presentationSlides.totalSlides}
-                          value={pngSingleSlide}
+                          value={singleSlide}
                           onChange={(e) => {
                             const v = Number(e.target.value);
                             if (Number.isNaN(v)) return;
-                            setPngSingleSlide(v);
+                            setSingleSlide(v);
                           }}
                         />
                       </span>
@@ -294,12 +318,12 @@ export function ExportDialog({
                   </div>
                 </div>
               </RadioGroup>
-              {pngSlideError && (
-                <p className="text-sm text-destructive">{pngSlideError}</p>
+              {slideError && (
+                <p className="text-sm text-destructive">{slideError}</p>
               )}
             </div>
           )}
-          {hasSelection && format === 'png' && !multiPng && (
+          {hasSelection && format === 'png' && !showSlideScope && (
             <div className="flex items-center space-x-2 rounded-md border p-3">
               <input
                 type="checkbox"
@@ -313,7 +337,7 @@ export function ExportDialog({
               </Label>
             </div>
           )}
-          <div className="space-y-3">
+          <div className="space-y-3" hidden={format === 'pptx'}>
             <Label>Background</Label>
             <RadioGroup value={backgroundColor} onValueChange={(value) => setBackgroundColor(value as 'transparent' | 'white' | 'dark')}>
               <div className="flex items-center space-x-2">
@@ -391,16 +415,16 @@ export function ExportDialog({
               )}
             </div>
           )}
-        </div>
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isExporting}>
             Cancel
           </Button>
           <Button
             onClick={handleExport}
-            disabled={isExporting || (format === 'gif' && gifExceedsFrameLimit) || Boolean(multiPng && pngSlideError)}
+            disabled={isExporting || (format === 'gif' && gifExceedsFrameLimit) || Boolean(showSlideScope && slideError)}
           >
-            {isExporting ? 'Exporting...' : 'Export'}
+            {isExporting ? progress || 'Exporting...' : 'Export'}
           </Button>
         </DialogFooter>
       </DialogContent>

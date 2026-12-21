@@ -175,7 +175,7 @@ import {
 } from '@/lib/user-defined-objects';
 import { commitLibraryChanges, readCurrentLibrary, type LibraryChange } from '@/lib/user-defined-library-sync';
 import { createDiagramExportHandlers } from '@/lib/diagram-editor/diagram-editor-export-handlers';
-import type { DiagramEditorToastFn } from '@/components/editor/diagram-editor-inner-props';
+import type { DiagramEditorExportOptions, DiagramEditorToastFn } from '@/components/editor/diagram-editor-inner-props';
 
 /** Align / layout steps often patch only `x,y`; spine nodes must translate stored vertices too (same idea as canvas move). */
 function positionNodeWithSpineTranslate(
@@ -243,7 +243,7 @@ export default function DiagramEditor() {
   const { resolvedTheme } = useTheme();
   const editorRef = React.useRef<EditorCanvasHandle>(null);
   const [exportDialogOpen, setExportDialogOpen] = React.useState(false);
-  const [exportDialogFormat, setExportDialogFormat] = React.useState<'png' | 'gif'>('png');
+  const [exportDialogFormat, setExportDialogFormat] = React.useState<DiagramEditorExportOptions['format']>('png');
   const [closeTabDialogOpen, setCloseTabDialogOpen] = React.useState(false);
   const [pendingCloseTabId, setPendingCloseTabId] = React.useState<string | null>(null);
   const [downloadConfirmation, setDownloadConfirmation] = React.useState<{
@@ -1402,7 +1402,7 @@ export default function DiagramEditor() {
 
   const displayDiagramData = layerAnimation.animatingDiagramData ?? layers.filteredDiagramData ?? currentDiagramData;
 
-  const { handleExportPng, handleExportPngSelection, handleExportGif, handleExport } = createDiagramExportHandlers({
+  const { handleExportPng, handleExportPngSelection, handleExportGif, handleExportPptx, handleExport } = createDiagramExportHandlers({
     editorRef,
     toast: toast as DiagramEditorToastFn,
     setExportDialogOpen,
@@ -6001,6 +6001,7 @@ export default function DiagramEditor() {
         handleExportSvg={handleExportPng}
         handleExportPngSelection={handleExportPngSelection}
         handleExportGif={handleExportGif}
+        handleExportPptx={handleExportPptx}
         handleMenuCopy={handleMenuCopy}
         handleMenuPaste={handleMenuPaste}
         canPaste={canPaste}

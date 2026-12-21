@@ -187,6 +187,7 @@ interface TopMenuBarProps {
   onExportPng?: () => void;
   onExportPngSelection?: () => void;
   onExportGif?: () => void;
+  onExportPptx?: () => void;
   onToggleJsonPanel?: () => void;
   jsonPanelOpen?: boolean;
   onTogglePropertiesPanel?: () => void;
@@ -350,6 +351,7 @@ export function TopMenuBar({
   onExportPng,
   onExportPngSelection,
   onExportGif,
+  onExportPptx,
   onToggleJsonPanel,
   jsonPanelOpen,
   onTogglePropertiesPanel,
@@ -679,7 +681,7 @@ export function TopMenuBar({
                 </MenubarItem>
               </>
             )}
-            {(onExportSvg || onExportPng || onExportGif) && (
+            {(onExportSvg || onExportPng || onExportGif || onExportPptx) && (
               <>
                 <MenubarSeparator />
                 {onExportSvg && (
@@ -698,6 +700,12 @@ export function TopMenuBar({
                   <MenubarItem onClick={onExportPngSelection}>
                     <ImageDown className="mr-2 h-4 w-4" />
                     Export Selected as PNG
+                  </MenubarItem>
+                )}
+                {onExportPptx && (
+                  <MenubarItem onClick={onExportPptx}>
+                    <MonitorDown className="mr-2 h-4 w-4" />
+                    Export PowerPoint…
                   </MenubarItem>
                 )}
                 {onExportGif && (

@@ -8,14 +8,17 @@ import type { DiagramEditorExportOptions, DiagramEditorToastFn } from "@/compone
 import { waitTwoAnimationFrames } from "@/lib/diagram-editor/editor-support";
 import { computeUnionContentBounds, pruneConnectionsToVisibleNodes } from "@/lib/presentation-viewport-fit";
 import { projectVisibleDiagram } from "@/lib/presentation-delta";
+import { getDiagramAtStack } from "@/lib/sub-diagram-utils";
 import { dataUrlToBlob } from "@/lib/utils";
 import { getPresentationDeltaMode, resolvePresentationSlideDiagrams } from "@/lib/presentation-slide-chain";
+
+const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 export interface CreateDiagramExportHandlersParams {
   editorRef: RefObject<EditorCanvasHandle | null>;
   toast: DiagramEditorToastFn;
   setExportDialogOpen: Dispatch<SetStateAction<boolean>>;
-  setExportDialogFormat: Dispatch<SetStateAction<"png" | "gif">>;
+  setExportDialogFormat: Dispatch<SetStateAction<DiagramEditorExportOptions["format"]>>;
   activeTab: { name?: string } | null | undefined;
   activeDiagramStack: BreadcrumbSegment[];
   activePresentationDeckId: string | null;
@@ -31,6 +34,7 @@ export interface DiagramExportHandlers {
   handleExportPng: () => Promise<void>;
   handleExportPngSelection: () => Promise<void>;
   handleExportGif: () => Promise<void>;
+  handleExportPptx: () => void;
   handleExport: (options: DiagramEditorExportOptions) => Promise<void>;
 }
 
@@ -50,7 +54,7 @@ async function pickPngDestination(singleName: string | null) {
   return null;
 }
 
-function downloadPng(name: string, blob: Blob) {
+function downloadBlob(name: string, blob: Blob) {
   const link = document.createElement("a");
   link.download = name;
   link.href = URL.createObjectURL(blob);
@@ -64,7 +68,7 @@ function downloadPng(name: string, blob: Blob) {
 }
 
 /**
- * PNG/GIF export — new handlers each call (same as inline `const handleExport = async`).
+ * Diagram export — new handlers each call (same as inline `const handleExport = async`).
  * No React hooks: safe to build from `DiagramEditor` render without changing hook order.
  */
 export function createDiagramExportHandlers({
@@ -97,8 +101,25 @@ export function createDiagramExportHandlers({
     setExportDialogOpen(true);
   };
 
+  const handleExportPptx = () => {
+    setExportDialogFormat("pptx");
+    setExportDialogOpen(true);
+  };
+
+  // A slide may reveal layers hidden on the master. Apply all deltas before filtering.
+  function visibleSlides(deck: PresentationDeck) {
+    const resolved = resolvePresentationSlideDiagrams(
+      presentationMasterDiagram ?? tabDiagramData,
+      deck.slides,
+      getPresentationDeltaMode(deck),
+    );
+    const draftIndex = deck.slides.findIndex((slide) => slide.id === activePresentationSlideId);
+    if (presentationDraftDiagram && draftIndex > 0) resolved[draftIndex] = presentationDraftDiagram;
+    return resolved.map(projectVisibleDiagram);
+  }
+
   const handleExport = async (options: DiagramEditorExportOptions) => {
-    setExportDialogOpen(false);
+    if (options.format !== "pptx") setExportDialogOpen(false);
     if (!editorRef.current) return;
 
     if (options.format === "gif") {
@@ -120,20 +141,58 @@ export function createDiagramExportHandlers({
         ? presentationDecks.find((d) => d.id === activePresentationDeckId)
         : null;
     const totalSlides = deck ? deck.slides.length : 0;
-    if (options.pngSlideNumbers?.length && deck && totalSlides >= 1) {
-      const indices = [...new Set(options.pngSlideNumbers)].filter(
-        (n) => Number.isInteger(n) && n >= 1 && n <= totalSlides,
-      );
-      if (indices.length === 0) {
+    const indices = options.slideNumbers && totalSlides
+      ? [...new Set(options.slideNumbers)].filter(
+          (n) => Number.isInteger(n) && n >= 1 && n <= totalSlides,
+        ).sort((a, b) => a - b)
+      : null;
+    if (indices?.length === 0) {
+      toast({ variant: "destructive", title: "Export cancelled", description: "No valid slides in range." });
+      return;
+    }
+
+    if (options.format === "pptx") {
+      const name = basename + ".pptx";
+      try {
+        // Request the destination while the click still grants user activation.
+        const file = await window.showSaveFilePicker?.({
+          suggestedName: name,
+          types: [{
+            description: "PowerPoint Presentation",
+            accept: { [PPTX_MIME]: [".pptx"] },
+          }],
+        });
+        const { exportPowerPoint } = await import("@/lib/powerpoint-export");
+        const visible = deck && totalSlides
+          ? visibleSlides(deck)
+          : [projectVisibleDiagram(getDiagramAtStack(presentationDraftDiagram ?? tabDiagramData, activeDiagramStack))];
+        const slides = (indices ?? visible.map((_, i) => i + 1)).map((n) => ({
+          diagram: pruneConnectionsToVisibleNodes(visible[n - 1]),
+          index: n - 1,
+        }));
+        const content = await exportPowerPoint(slides, visible.length, basename, options);
+        const blob = new Blob([content], { type: PPTX_MIME });
+        if (file) {
+          const writable = await file.createWritable();
+          await writable.write(blob);
+          await writable.close();
+        } else {
+          downloadBlob(name, blob);
+        }
+        toast({ title: "Exported", description: name + (file ? " saved." : " downloaded.") });
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+        console.error("PowerPoint export failed", error);
         toast({
           variant: "destructive",
-          title: "Export cancelled",
-          description: "No valid slides in range.",
+          title: "PowerPoint export failed",
+          description: "Could not render or save the presentation. Try a lower quality or fewer slides.",
         });
-        return;
       }
-      indices.sort((a, b) => a - b);
+      return;
+    }
 
+    if (indices && deck) {
       const fileName = (index: number) => `${basename}-${index}.png`;
       const singleName = indices.length === 1 ? fileName(indices[0]) : null;
       let destination;
@@ -152,16 +211,7 @@ export function createDiagramExportHandlers({
       const blobs: { name: string; blob: Blob }[] = [];
 
       try {
-        // A slide can reveal a layer hidden on the master. Resolve every
-        // change against the full diagram before filtering for capture.
-        const resolved = resolvePresentationSlideDiagrams(
-          presentationMasterDiagram ?? tabDiagramData,
-          deck.slides,
-          getPresentationDeltaMode(deck),
-        );
-        const draftIndex = deck.slides.findIndex((slide) => slide.id === activePresentationSlideId);
-        if (presentationDraftDiagram && draftIndex > 0) resolved[draftIndex] = presentationDraftDiagram;
-        const visible = resolved.map(projectVisibleDiagram);
+        const visible = visibleSlides(deck);
         const fitBounds = computeUnionContentBounds(visible.map(pruneConnectionsToVisibleNodes));
 
         for (const slideNum of indices) {
@@ -200,7 +250,7 @@ export function createDiagramExportHandlers({
             await writable.write(blob);
             await writable.close();
           } else {
-            downloadPng(name, blob);
+            downloadBlob(name, blob);
           }
           completed++;
         }
@@ -235,6 +285,7 @@ export function createDiagramExportHandlers({
     handleExportPng,
     handleExportPngSelection,
     handleExportGif,
+    handleExportPptx,
     handleExport,
   };
 }

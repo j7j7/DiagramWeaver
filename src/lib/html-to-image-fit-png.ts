@@ -16,6 +16,9 @@ import { hideCanvasGuideLinesInExportClone } from '@/lib/canvas-guide-lines';
 import { hideDotGridOverlayInExportClone } from '@/lib/dot-grid-viewport';
 import { yieldToMainThread } from '@/lib/yield-to-main-thread';
 
+/** Pre-rendered pixels behind an isolated item, including an inset for blur sampling. */
+type FrostedBackdrop = { image: HTMLImageElement; inset: number };
+
 const DW_SELECTION_ITEM_IDS_KEY = '_dwSelectionItemIds' as const;
 const DW_FAST_THUMBNAIL_KEY = '_dwFastThumbnail' as const;
 const DW_ABORT_SIGNAL_KEY = '_dwAbortSignal' as const;
@@ -156,6 +159,14 @@ type ExportStyleSyncOptions = {
   preserveDiagramTransform?: boolean;
 };
 
+// The injected blur has no live counterpart. Including it offsets sibling
+// indices and overwrites the captured background during the last style sync.
+function exportSourceChildren(clone: Element) {
+  const children = Array.from(clone.children);
+  if (children[0]?.hasAttribute('data-frosted-export-blurred-underlay')) children.shift();
+  return children;
+}
+
 /**
  * html-to-image only copies `element.style.cssText` when any inline style exists, so Tailwind
  * layout (flex, min-width, display, …) is lost on card text regions. Inline the full computed
@@ -201,7 +212,7 @@ function applyExactExportStylesFromSource(
       }
     }
     const sourceChildren = Array.from(source.children);
-    const cloneChildren = Array.from(clone.children);
+    const cloneChildren = exportSourceChildren(clone);
     const len = Math.min(sourceChildren.length, cloneChildren.length);
     for (let i = 0; i < len; i++) {
       syncPair(sourceChildren[i], cloneChildren[i], false);
@@ -228,7 +239,7 @@ function syncExportTextWidthsFromSource(sourceRoot: Element, clonedRoot: Element
       }
     }
     const sourceChildren = Array.from(source.children);
-    const cloneChildren = Array.from(clone.children);
+    const cloneChildren = exportSourceChildren(clone);
     const len = Math.min(sourceChildren.length, cloneChildren.length);
     for (let i = 0; i < len; i++) {
       syncPair(sourceChildren[i], cloneChildren[i]);
@@ -554,7 +565,8 @@ async function injectFrostedBlurredUnderlays(
   clonedRoot: HTMLElement,
   options: Options,
   width: number,
-  height: number
+  height: number,
+  backdrop?: FrostedBackdrop,
 ): Promise<void> {
   const stacks = Array.from(clonedRoot.querySelectorAll<HTMLElement>('[data-frosted-glass-stack]'));
   if (stacks.length === 0) {
@@ -590,7 +602,7 @@ async function injectFrostedBlurredUnderlays(
     stacks.forEach((s) => s.style.setProperty('display', 'none', 'important'));
     void host.offsetHeight;
 
-    const underlayCanvas = await rasterizeCloneToCanvas(clonedRoot, options, width, height);
+    const underlayCanvas = backdrop?.image ?? await rasterizeCloneToCanvas(clonedRoot, options, width, height);
 
     /*
      * `nodeToDataURL` uses `foreignObject.appendChild(node)`, which *moves* the clone out of `host`.
@@ -609,8 +621,8 @@ async function injectFrostedBlurredUnderlays(
 
     for (const stack of stacks) {
       const br = stack.getBoundingClientRect();
-      const sx = (br.left - rootRectAfter.left) * ratio;
-      const sy = (br.top - rootRectAfter.top) * ratio;
+      const sx = (br.left - rootRectAfter.left + (backdrop?.inset ?? 0)) * ratio;
+      const sy = (br.top - rootRectAfter.top + (backdrop?.inset ?? 0)) * ratio;
       const sw = br.width * ratio;
       const sh = br.height * ratio;
 
@@ -635,14 +647,6 @@ async function injectFrostedBlurredUnderlays(
       const cw = Math.max(1, sx1 - sx0);
       const ch = Math.max(1, sy1 - sy0);
 
-      const crop = document.createElement('canvas');
-      crop.width = cw;
-      crop.height = ch;
-      const cctx = crop.getContext('2d');
-      if (!cctx) continue;
-
-      cctx.drawImage(underlayCanvas, sx0, sy0, cw, ch, 0, 0, cw, ch);
-
       const blurred = document.createElement('canvas');
       blurred.width = cw;
       blurred.height = ch;
@@ -655,7 +659,15 @@ async function injectFrostedBlurredUnderlays(
       } else {
         bctx.filter = `saturate(${sat}) contrast(1.04) brightness(1.02)`;
       }
-      bctx.drawImage(crop, 0, 0);
+      // Sample beyond the glass edge. Blurring a pre-cropped image blends
+      // transparent pixels into the edge and exposes sharp shapes underneath.
+      const pad = Math.ceil(deviceBlur * 3);
+      const left = Math.max(0, sx0 - pad);
+      const top = Math.max(0, sy0 - pad);
+      const w = Math.min(uW, sx1 + pad) - left;
+      const h = Math.min(uH, sy1 + pad) - top;
+      if (w <= 0 || h <= 0) continue;
+      bctx.drawImage(underlayCanvas, left, top, w, h, left - sx0, top - sy0, w, h);
 
       const url = blurred.toDataURL('image/png');
       const underlayDiv = document.createElement('div');
@@ -697,7 +709,7 @@ async function injectFrostedBlurredUnderlays(
  */
 export async function toPngWithDiagramExportFixes(
   node: HTMLElement,
-  options: Options,
+  options: Options & { frostedBackdrop?: FrostedBackdrop },
   dotGridTransform?: Transform
 ): Promise<string> {
   const fastThumbnail = Boolean((options as Record<string, unknown>)[DW_FAST_THUMBNAIL_KEY]);
@@ -740,7 +752,7 @@ export async function toPngWithDiagramExportFixes(
   if (fastThumbnail) {
     applyFrostedExportSnapshotStyles(clonedNode as HTMLElement);
   } else {
-    await injectFrostedBlurredUnderlays(clonedNode as HTMLElement, exportOptions, width, height);
+    await injectFrostedBlurredUnderlays(clonedNode as HTMLElement, exportOptions, width, height, options.frostedBackdrop);
     applyFrostedExportSnapshotStyles(clonedNode as HTMLElement);
   }
 

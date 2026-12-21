@@ -22,13 +22,15 @@ export interface ConnectorLineFocusedVertex {
 
 /** Options passed from `ExportDialog` to `handleExport`. */
 export interface DiagramEditorExportOptions {
-  format: "png" | "gif";
+  format: "png" | "gif" | "pptx";
+  pptxMode?: "picture" | "items";
+  onSlideProgress?: (current: number, total: number) => void;
   backgroundColor: "transparent" | "white" | "dark";
   quality?: "low" | "medium" | "high";
   fps?: number;
   durationSeconds?: number;
   /** 1-based slide indices matching deck order (slide 1 = main diagram). */
-  pngSlideNumbers?: number[];
+  slideNumbers?: number[];
   exportBasename?: string;
   /** When true, only export selected items instead of the full canvas. */
   selectionOnly?: boolean;

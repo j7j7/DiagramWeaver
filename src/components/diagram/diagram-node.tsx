@@ -2174,6 +2174,7 @@ function DiagramNodeInner({
 
     return (
       <div
+        data-dw-text-frame=""
         className={cn(
           "flex flex-col h-full w-full",
           !plainChrome && "rounded-lg",
