@@ -23,7 +23,9 @@ export function DraggableUserDefinedItem({
 }: DraggableUserDefinedItemProps) {
   const item = useMemo(() => getUserDefinedObjectDragItem(object), [object]);
   const { isDragging, pointerHandlers } = usePalettePointerDrag(item, {
+    allowVerticalScroll: true,
     onTap: () => onClick?.(),
+    onActivate: onDoubleClick,
   });
 
   const isCompact = viewMode === 'compact';
@@ -36,10 +38,6 @@ export function DraggableUserDefinedItem({
             isDragging ? 'opacity-40' : 'opacity-100'
           } ${isCompact ? 'h-10' : ''}`}
           {...pointerHandlers}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            onDoubleClick?.();
-          }}
         >
           <CardContent
             className={`flex flex-col items-center justify-center gap-1 p-2 pointer-events-none select-none ${

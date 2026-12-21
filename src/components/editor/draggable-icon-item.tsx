@@ -57,7 +57,9 @@ export function DraggableIconItemInner({
   }, [iconItem]);
 
   const { isDragging, pointerHandlers } = usePalettePointerDrag(dragItem, {
+    allowVerticalScroll: true,
     onTap: () => onClick?.(dragItem),
+    onActivate: () => onDoubleClick?.(dragItem),
   });
 
   const content =
@@ -76,7 +78,6 @@ export function DraggableIconItemInner({
           {...pointerHandlers}
           style={{ opacity: isDragging ? 0.5 : 1, ...pointerHandlers.style }}
           className="cursor-move min-w-0"
-          onDoubleClick={() => onDoubleClick?.(dragItem)}
         >
           {isCompact ? (
             <Card className="hover:bg-accent hover:text-accent-foreground transition-colors w-full aspect-square">

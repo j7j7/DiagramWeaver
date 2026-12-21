@@ -763,7 +763,7 @@ export function DiagramEditorInner({
                 <div className="relative min-h-0 flex-1">
                   {isMobile && sidebarOpen && (
                     <div
-                      className="absolute inset-0 z-40 bg-black/50 md:hidden"
+                      className="pointer-events-auto absolute inset-0 z-40 bg-black/50 md:hidden"
                       onClick={() => setSidebarOpen(false)}
                     />
                   )}
@@ -781,7 +781,7 @@ export function DiagramEditorInner({
                   <div
                     className={`absolute bottom-0 left-0 z-50 transition-[width,transform] duration-200 ease-linear ${
                       effectiveLeftPanelCollapsed ? 'w-12' : 'w-80'
-                    } ${isMobile ? 'transform duration-300 ease-in-out' : ''} ${isMobile && !sidebarOpen ? '-translate-x-full' : ''}`}
+                    } ${isMobile ? 'transform duration-300 ease-in-out' : ''} ${isMobile ? (sidebarOpen ? 'pointer-events-auto' : '-translate-x-full') : ''}`}
                     style={{
                       top: isMobile ? 0 : RULER_SIZE,
                       width: effectiveLeftPanelCollapsed

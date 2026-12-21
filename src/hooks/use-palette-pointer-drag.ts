@@ -6,6 +6,7 @@ import {
 } from '@/lib/palette-drag-preview';
 
 const DRAG_THRESHOLD_PX = 10;
+const DOUBLE_TAP_MS = 400;
 const EDITOR_CANVAS_SELECTOR = '[data-testid="editor-canvas"]';
 
 function emitMobilePaletteDropIfOverCanvas(opts: {
@@ -45,12 +46,15 @@ function emitMobilePaletteDropIfOverCanvas(opts: {
  */
 export function usePalettePointerDrag<T extends object>(
   item: T,
-  options?: { onTap?: () => void },
+  options?: { onTap?: () => void; onActivate?: () => void; allowVerticalScroll?: boolean },
 ) {
+  const allowVerticalScroll = options?.allowVerticalScroll ?? false;
   const [isDragging, setIsDragging] = useState(false);
   const startRef = useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = useRef(false);
   const dragPastThresholdRef = useRef(false);
+  const touchRef = useRef(false);
+  const lastTouchTapRef = useRef<number | null>(null);
 
   const resetVisual = useCallback((el: HTMLElement) => {
     el.style.opacity = '1';
@@ -62,21 +66,24 @@ export function usePalettePointerDrag<T extends object>(
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    // Block native <img> drag so pointer capture always drives the palette ghost.
-    e.preventDefault();
+    touchRef.current = e.pointerType === 'touch';
+    if (!touchRef.current) lastTouchTapRef.current = null;
+    // Let the browser take over a vertical touch gesture and send pointercancel.
+    if (e.pointerType !== 'touch' || !allowVerticalScroll) e.preventDefault();
     startRef.current = { x: e.clientX, y: e.clientY };
     dragPastThresholdRef.current = false;
     setIsDragging(true);
     suppressClickRef.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
     (e.currentTarget as HTMLElement).style.opacity = '0.5';
-  }, []);
+  }, [allowVerticalScroll]);
 
   const onPointerMove = useCallback((e: React.PointerEvent) => {
     if (!startRef.current) return;
     const el = e.currentTarget as HTMLElement;
     const dx = Math.abs(e.clientX - startRef.current.x);
     const dy = Math.abs(e.clientY - startRef.current.y);
+    if (allowVerticalScroll && e.pointerType === 'touch' && !dragPastThresholdRef.current && dy >= dx) return;
     if (dx > DRAG_THRESHOLD_PX || dy > DRAG_THRESHOLD_PX) {
       e.preventDefault();
       if (!dragPastThresholdRef.current) {
@@ -87,7 +94,7 @@ export function usePalettePointerDrag<T extends object>(
         paletteDragPreviewMove(e.clientX, e.clientY);
       }
     }
-  }, []);
+  }, [allowVerticalScroll]);
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent) => {
@@ -103,28 +110,37 @@ export function usePalettePointerDrag<T extends object>(
       }
       const dx = Math.abs(e.clientX - startRef.current.x);
       const dy = Math.abs(e.clientY - startRef.current.y);
-      if (dx > DRAG_THRESHOLD_PX || dy > DRAG_THRESHOLD_PX) {
-        emitMobilePaletteDropIfOverCanvas({
-          touchClientX: e.clientX,
-          touchClientY: e.clientY,
-          item,
-        });
+      const scrollableTouch = allowVerticalScroll && e.pointerType === 'touch';
+      if (dx > DRAG_THRESHOLD_PX || dy > DRAG_THRESHOLD_PX || (scrollableTouch && dragPastThresholdRef.current)) {
+        // The canvas extends behind the drawer. A swipe that ends on a tile
+        // must not insert a hidden node, even if no pointercancel was sent.
+        lastTouchTapRef.current = null;
+        const overSidebar = scrollableTouch &&
+          el.closest('aside')?.contains(document.elementFromPoint(e.clientX, e.clientY));
+        if (!scrollableTouch || (dragPastThresholdRef.current && !overSidebar)) {
+          emitMobilePaletteDropIfOverCanvas({
+            touchClientX: e.clientX,
+            touchClientY: e.clientY,
+            item,
+          });
+        }
         suppressClickRef.current = true;
       }
       resetVisual(el);
     },
-    [item, resetVisual],
+    [item, resetVisual, allowVerticalScroll],
   );
 
   const onPointerCancel = useCallback(
     (e: React.PointerEvent) => {
+      lastTouchTapRef.current = null;
       resetVisual(e.currentTarget as HTMLElement);
     },
     [resetVisual],
   );
 
-  const onTapRef = useRef(options?.onTap);
-  onTapRef.current = options?.onTap;
+  const callbacks = useRef(options);
+  callbacks.current = options;
 
   const onClick = useCallback((e: React.MouseEvent) => {
     if (suppressClickRef.current) {
@@ -133,7 +149,23 @@ export function usePalettePointerDrag<T extends object>(
       e.stopPropagation();
       return;
     }
-    onTapRef.current?.();
+    callbacks.current?.onTap?.();
+    // WebKit may deliver two touch clicks with no dblclick. Count taps on
+    // this tile and leave native double clicks to mouse and pen pointers.
+    if (!touchRef.current || !callbacks.current?.onActivate) return;
+    const now = e.timeStamp;
+    if (lastTouchTapRef.current !== null && now - lastTouchTapRef.current <= DOUBLE_TAP_MS) {
+      lastTouchTapRef.current = null;
+      callbacks.current.onActivate();
+    } else {
+      lastTouchTapRef.current = now;
+    }
+  }, []);
+
+  const onDoubleClick = useCallback((e: React.MouseEvent) => {
+    if (!callbacks.current?.onActivate) return;
+    e.stopPropagation();
+    if (!touchRef.current) callbacks.current.onActivate();
   }, []);
 
   return {
@@ -144,7 +176,8 @@ export function usePalettePointerDrag<T extends object>(
       onPointerUp,
       onPointerCancel,
       onClick,
-      style: { touchAction: 'none' as const },
+      onDoubleClick,
+      style: { touchAction: allowVerticalScroll ? 'pan-y' : 'none' },
     },
   };
 }

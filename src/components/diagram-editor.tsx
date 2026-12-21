@@ -2066,6 +2066,7 @@ export default function DiagramEditor() {
     setPaletteClipboardItem(item);
     if (editorRef.current) {
       editorRef.current.pastePaletteItem(item);
+      if (isMobile) setSidebarOpen(false);
     }
   };
 
@@ -2339,9 +2340,10 @@ export default function DiagramEditor() {
       const item = getUserDefinedObjectDragItem(object);
       if (editorRef.current) {
         editorRef.current.pastePaletteItem(item);
+        if (isMobile) setSidebarOpen(false);
       }
     },
-    [],
+    [isMobile],
   );
 
   const handleGroupItems = React.useCallback(() => {

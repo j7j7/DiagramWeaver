@@ -96,7 +96,9 @@ function DraggableResourceItemInner({ resource, provider, category, icon, onClic
   }, [resource.name, provider, category, resource.file, resource.type]);
 
   const { isDragging, pointerHandlers } = usePalettePointerDrag(item, {
+    allowVerticalScroll: true,
     onTap: () => onClick?.({ resource, provider, category }),
+    onActivate: () => onDoubleClick?.({ resource, provider, category }),
   });
 
   const handleImageError = () => {
@@ -155,7 +157,6 @@ function DraggableResourceItemInner({ resource, provider, category, icon, onClic
           style={{ opacity: isDragging ? 0.5 : 1, ...pointerHandlers.style }}
           className={`cursor-move min-w-0 ${isSelected ? 'ring-2 ring-primary ring-offset-2' : ''}`}
           data-dw-recording-action={derivedPaletteSlug}
-          onDoubleClick={() => onDoubleClick?.({ resource, provider, category })}
         >
           {isCompact ? (
             <Card className="hover:bg-accent hover:text-accent-foreground transition-colors w-full min-w-0 aspect-square pointer-events-none select-none">
