@@ -19,11 +19,12 @@ let reactRoot: Root | null = null;
 
 /** Shared read-only renderer. Each capture workflow owns its own React root. */
 export function CaptureViewer({
-  diagram, theme, ...viewerProps
+  diagram, theme, exportAnimationTimeSeconds = 0, animationConnectionsEnabled = true, ...viewerProps
 }: {
   diagram: DiagramData;
   theme: "light" | "dark";
-} & Pick<React.ComponentProps<typeof ViewerCanvas>, "globalVariableContext" | "transform" | "connectionsBehindNodesEnabled">) {
+} & Pick<React.ComponentProps<typeof ViewerCanvas>, "globalVariableContext" | "transform" | "connectionsBehindNodesEnabled" |
+  "animationConnectionsEnabled" | "exportAnimationTimeSeconds" | "animationFilterSourceIds" | "animationDisabledSources">) {
   return (
     <StaticResolvedThemeProvider resolvedTheme={theme}>
       <DndProvider backend={HTML5Backend}>
@@ -33,8 +34,8 @@ export function CaptureViewer({
           showDotGrid={false}
           showRulers={false}
           metadataPopupsEnabled={false}
-          animationConnectionsEnabled
-          exportAnimationTimeSeconds={0}
+          animationConnectionsEnabled={animationConnectionsEnabled}
+          exportAnimationTimeSeconds={exportAnimationTimeSeconds}
           skipInitialFitToView
           viewportCullingEnabled={false}
         />

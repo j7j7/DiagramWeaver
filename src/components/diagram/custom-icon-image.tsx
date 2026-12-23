@@ -97,6 +97,7 @@ export function CustomIconImage({ imageUrl, imageOptions, width, height, alt = "
   if (isLoading) {
     return (
       <div
+        data-custom-image-loading
         className={className}
         style={{ ...containerStyle, ...style }}
       >
@@ -109,6 +110,7 @@ export function CustomIconImage({ imageUrl, imageOptions, width, height, alt = "
   if (!isValid || !imageUrlToUse || imgFailed) {
     return (
       <div
+        data-custom-image-unavailable
         className={className}
         title={error || "Using fallback icon"}
         style={{ ...containerStyle, ...style }}

@@ -63,6 +63,8 @@ const TopMenuBar = dynamic(() => import("./editor/top-menu-bar").then((mod) => (
   ),
 });
 
+const OutlookExportDialog = dynamic(() => import("./editor/outlook-export-dialog"), { ssr: false });
+
 const JsonEditorPanel = dynamic(() => import("./editor/json-editor-panel").then((mod) => ({ default: mod.JsonEditorPanel })), {
   ssr: false,
   loading: () => (
@@ -383,6 +385,7 @@ export function DiagramEditorInner({
   onDeleteUserDefinedObject,
   onEditUserDefinedObject,
 }: DiagramEditorInnerProps) {
+  const [outlookOpen, setOutlookOpen] = useState(false);
   const presentationConnectionRenderRevision = React.useMemo(
     () => `${activePresentationDeckId ?? ''}-${activePresentationSlideId ?? ''}`,
     [activePresentationDeckId, activePresentationSlideId],
@@ -561,6 +564,7 @@ export function DiagramEditorInner({
                     onExportGif={handleExportGif}
                     onExportPptx={handleExportPptx}
                     onExportHtml={handleExportHtml}
+                    onExportOutlook={() => setOutlookOpen(true)}
                     onToggleJsonPanel={toggleJsonPanel}
                     jsonPanelOpen={jsonPanelOpen}
                     onTogglePropertiesPanel={onTogglePropertiesPanel}
@@ -1040,6 +1044,17 @@ export function DiagramEditorInner({
                 </div>
                 </div>
         </main>
+        {outlookOpen && (
+          <OutlookExportDialog
+            onClose={() => setOutlookOpen(false)}
+            name={activeTab?.name ?? "diagram"}
+            diagram={layers.filteredDiagramData ?? currentDiagramData}
+            selectedIds={selectedItemIds}
+            slides={activeDiagramStack.length ? [] : activePresentationSlides}
+            slideDiagrams={activeDiagramStack.length ? [] : activePresentationSlideDiagrams}
+            activeIndex={activeDiagramStack.length ? 0 : globalVariableContext.slideIndex ?? 0}
+          />
+        )}
         <ExportDialog
           open={exportDialogOpen}
           onOpenChange={setExportDialogOpen}

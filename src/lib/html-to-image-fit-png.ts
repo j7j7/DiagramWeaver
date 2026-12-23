@@ -711,6 +711,15 @@ export async function toPngWithDiagramExportFixes(
   options: Options & { frostedBackdrop?: FrostedBackdrop },
   dotGridTransform?: Transform
 ): Promise<string> {
+  return (await toCanvasWithDiagramExportFixes(node, options, dotGridTransform)).toDataURL();
+}
+
+/** Keep the rendered pixels in memory for multi-frame exports, avoiding a PNG encode/decode per frame. */
+export async function toCanvasWithDiagramExportFixes(
+  node: HTMLElement,
+  options: Options & { frostedBackdrop?: FrostedBackdrop },
+  dotGridTransform?: Transform
+): Promise<HTMLCanvasElement> {
   const fastThumbnail = Boolean((options as Record<string, unknown>)[DW_FAST_THUMBNAIL_KEY]);
   const abortSignal = (options as Record<string, unknown>)[DW_ABORT_SIGNAL_KEY] as
     | AbortSignal
@@ -733,7 +742,7 @@ export async function toPngWithDiagramExportFixes(
   hideCanvasGuideLinesInExportClone(clonedNode as HTMLElement);
   const fontEmbedCSS = fastThumbnail
     ? ''
-    : await buildExportFontEmbedCss(node, exportOptions);
+    : exportOptions.fontEmbedCSS ?? await buildExportFontEmbedCss(node, exportOptions);
   if (fontEmbedCSS) {
     injectExportFontEmbedCss(clonedNode as HTMLElement, fontEmbedCSS);
   }
@@ -789,7 +798,7 @@ export async function toPngWithDiagramExportFixes(
     context.fillRect(0, 0, canvas.width, canvas.height);
   }
   context.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL();
+  return canvas;
 }
 
 /** Same as {@link toPngWithDiagramExportFixes} with a non-optional fit transform. */

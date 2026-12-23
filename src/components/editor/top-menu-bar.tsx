@@ -12,7 +12,7 @@ import {
   MenubarSubTrigger,
   MenubarSubContent,
 } from '@/components/ui/menubar';
-import { Plus, Upload, Download, ImageDown, Undo, Redo, History, Copy, Clipboard, ClipboardPaste, CopyPlus, Code, Maximize2, Minimize2, Move, Eye, EyeOff, Palette, CheckSquare, Layers, Lock, Unlock, Info, ExternalLink, PanelRight, PanelLeft, ListChecks, ListOrdered, Network, Sun, Moon, Sparkles, Keyboard, BookOpen, Type, Activity, ArrowDown, Check, ChevronLeft, ChevronRight, FilePlus, Play, PaintBucket, Wrench, MonitorDown, Grid3x3, Shapes, List, Save, Ruler, Images, Highlighter } from 'lucide-react';
+import { Mail, Plus, Upload, Download, ImageDown, Undo, Redo, History, Copy, Clipboard, ClipboardPaste, CopyPlus, Code, Maximize2, Minimize2, Move, Eye, EyeOff, Palette, CheckSquare, Layers, Lock, Unlock, Info, ExternalLink, PanelRight, PanelLeft, ListChecks, ListOrdered, Network, Sun, Moon, Sparkles, Keyboard, BookOpen, Type, Activity, ArrowDown, Check, ChevronLeft, ChevronRight, FilePlus, Play, PaintBucket, Wrench, MonitorDown, Grid3x3, Shapes, List, Save, Ruler, Images, Highlighter } from 'lucide-react';
 import { ContextToolbar } from './context-toolbar';
 import { ThemeEditor } from './theme-editor';
 import { RulesEditor } from './rules-editor';
@@ -189,6 +189,7 @@ interface TopMenuBarProps {
   onExportGif?: () => void;
   onExportPptx?: () => void;
   onExportHtml?: () => void;
+  onExportOutlook?: () => void;
   onToggleJsonPanel?: () => void;
   jsonPanelOpen?: boolean;
   onTogglePropertiesPanel?: () => void;
@@ -354,6 +355,7 @@ export function TopMenuBar({
   onExportGif,
   onExportPptx,
   onExportHtml,
+  onExportOutlook,
   onToggleJsonPanel,
   jsonPanelOpen,
   onTogglePropertiesPanel,
@@ -683,7 +685,7 @@ export function TopMenuBar({
                 </MenubarItem>
               </>
             )}
-            {(onExportSvg || onExportPng || onExportGif || onExportPptx || onExportHtml) && (
+            {(onExportSvg || onExportPng || onExportGif || onExportPptx || onExportHtml || onExportOutlook) && (
               <>
                 <MenubarSeparator />
                 {onExportSvg && (
@@ -714,6 +716,12 @@ export function TopMenuBar({
                   <MenubarItem onClick={onExportHtml}>
                     <Code className="mr-2 h-4 w-4" />
                     Export HTML…
+                  </MenubarItem>
+                )}
+                {onExportOutlook && (
+                  <MenubarItem onSelect={onExportOutlook}>
+                    <Mail className="mr-2 h-4 w-4" />
+                    Export for Outlook…
                   </MenubarItem>
                 )}
                 {onExportGif && (

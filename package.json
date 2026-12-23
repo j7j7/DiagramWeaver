@@ -1,6 +1,6 @@
 {
   "name": "nextn",
-  "version": "0.1.1214",
+  "version": "0.1.1216",
   "private": true,
   "scripts": {
     "build:html-player": "node scripts/build-html-player.mjs",
